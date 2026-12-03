@@ -75,7 +75,7 @@ class VoiceDaemon:
         processando_fn: Callable[[], bool] | None = None,
         oww_detector: OpenWakeWordDetector | None = None,
         usar_openwakeword: bool | None = None,
-        limiar_inicial: float = 0.045,
+        limiar_inicial: float = 0.020,
         transcrever_interrupcao_fn: Callable[[np.ndarray], str] | None = None,
         clap_detector: ClapDetector | None = None,
         usar_clap: bool | None = None,
@@ -135,13 +135,13 @@ class VoiceDaemon:
         self._transcrever_interrupcao = transcrever_interrupcao_fn or self._default_transcrever_wake
         self.long_segment_seconds: float = 2.2
 
-        self.min_wake_chunks = 4
+        self.min_wake_chunks = 3
         self.min_voz_ativa_chunks = 3
         self.silencio_wake_chunks = 4
         self.max_wake_chunks = 40
 
         self.timeout_pedido_chunks = 80
-        self.min_pedido_chunks = 5
+        self.min_pedido_chunks = 4
         self.min_voz_ativa_pedido_chunks = 3
         self.silencio_pedido_chunks = 8
         self.max_pedido_chunks = 150
@@ -167,8 +167,8 @@ class VoiceDaemon:
             fs=SAMPLE_RATE,
             language="pt",
             model_name=wake_model,
-            initial_prompt=WAKE_PROMPT,
-            vad_filter=True,
+            initial_prompt="Frives,",
+            vad_filter=(len(audio) > SAMPLE_RATE * 2.2),
         )
 
     def _default_transcrever_cmd(self, audio: np.ndarray) -> str:
@@ -426,7 +426,7 @@ class VoiceDaemon:
             if energia < 0.08:
                 self._ruido_amostras.append(energia)
                 piso = float(np.median(self._ruido_amostras))
-                self.limiar_rms = max(0.040, min(0.085, piso * 3.8))
+                self.limiar_rms = max(0.015, min(0.060, piso * 4.2))
             self._resetar_captura()
             self._pre_roll.clear()
             return
@@ -435,7 +435,7 @@ class VoiceDaemon:
             if len(self._ruido_amostras) < 40:
                 self._ruido_amostras.append(energia)
                 piso = float(np.median(self._ruido_amostras))
-                self.limiar_rms = max(0.040, min(0.085, piso * 3.8))
+                self.limiar_rms = max(0.015, min(0.060, piso * 4.2))
 
         if self.estado == "DORMINDO":
             if (
@@ -466,7 +466,7 @@ class VoiceDaemon:
                 if oww_ativou:
                     self._oww_wake_no_segmento = True
 
-            if energia > self.limiar_rms:
+            if energia > self.limiar_rms or (oww_ativou and energia >= 0.006):
                 if not self._fala_iniciada:
                     self._fala_iniciada = True
                     self._chunks_fala.extend(self._pre_roll)
@@ -491,8 +491,12 @@ class VoiceDaemon:
                 audio_seg = np.concatenate(self._chunks_fala)
                 self._resetar_captura()
 
-                if total_chunks < self.min_wake_chunks or voz_ativa < self.min_voz_ativa_chunks:
-                    return
+                if oww_confirmou:
+                    if total_chunks < 2 or voz_ativa < 1:
+                        return
+                else:
+                    if total_chunks < self.min_wake_chunks or voz_ativa < self.min_voz_ativa_chunks:
+                        return
 
                 if (
                     not oww_confirmou
@@ -522,13 +526,25 @@ class VoiceDaemon:
                 else:
                     texto = self._transcrever_wake(audio_seg)
                 if eh_alucinacao_whisper(texto):
-                    if self._oww_detector is not None:
-                        self._oww_detector.reset()
-                    self._mudar_estado("DORMINDO")
-                    return
-                chamou, resto = contem_nome(texto)
+                    chamou, resto = False, ""
+                else:
+                    chamou, resto = contem_nome(texto)
 
                 if not chamou:
+                    if (
+                        oww_confirmou
+                        and oww_max_score >= 0.55
+                        and duracao_seg <= 2.2
+                        and _rms(audio_seg) >= 0.008
+                    ):
+                        print(
+                            f"[VoiceDaemon] Wake word confirmada por openWakeWord fallback "
+                            f"(openWakeWord={oww_max_score:.2f}, STT='{texto}', dur={duracao_seg:.2f}s)"
+                        )
+                        if self._oww_detector is not None:
+                            self._oww_detector.reset()
+                        self._entrar_modo_senhor()
+                        return
                     if self._oww_detector is not None:
                         self._oww_detector.reset()
                     self._mudar_estado("DORMINDO")
@@ -554,7 +570,7 @@ class VoiceDaemon:
 
         elif self.estado == "OUVINDO_PEDIDO":
             self._chunks_espera_pedido += 1
-            if energia > self.limiar_rms:
+            if energia > self.limiar_rms * 0.85:
                 if not self._fala_iniciada:
                     self._fala_iniciada = True
                     self._chunks_fala.extend(self._pre_roll)

@@ -123,7 +123,7 @@ export default function App() {
   const [audioLevel, setAudioLevel] = useState(0);
   const [isFullScreenOrb, setIsFullScreenOrb] = useState(false);
   const [chatOpen, setChatOpen] = useState(true);
-  const [wakeWordActive, setWakeWordActive] = useState(true);
+  const [wakeWordActive, setWakeWordActive] = useState(false);
   const [micMuted, setMicMuted] = useState<boolean>(false);
   const [clapEnabled, setClapEnabled] = useState<boolean>(true);
   const [clapFlash, setClapFlash] = useState<boolean>(false);
@@ -135,6 +135,8 @@ export default function App() {
   const fileUploadInputRef = useRef<HTMLInputElement>(null);
   const [uploadingFile, setUploadingFile] = useState<boolean>(false);
   const isWebMode = status.runtime_mode === "web";
+  const isWebModeRef = useRef(isWebMode);
+  isWebModeRef.current = isWebMode;
 
   const [gradientMode, setGradientMode] = useState<GradientModeOption>(() => {
     try {
@@ -332,14 +334,27 @@ export default function App() {
       .then((data) => {
         if (!active) return;
         setStatus(data);
-        if (typeof data.voice_daemon_active === "boolean") {
-          setWakeWordActive(data.voice_daemon_active);
+        if (data.runtime_mode !== "web" && data.voice_daemon) {
+          setWakeWordActive(Boolean(data.voice_daemon.active && data.voice_daemon.stream_open));
         }
         if (typeof data.mic_muted === "boolean") {
           setMicMuted(data.mic_muted);
         }
       })
       .catch(() => {});
+
+    fetch("/api/voice/daemon")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (active && d && !isWebModeRef.current) {
+          setWakeWordActive(Boolean(d.active && d.stream_open));
+        }
+      })
+      .catch(() => {
+        if (active && !isWebModeRef.current) {
+          setWakeWordActive(false);
+        }
+      });
 
     fetch("/api/knowledge/status")
       .then((res) => res.json())
@@ -403,6 +418,20 @@ export default function App() {
       ws.onopen = () => {
         setWsConnected(true);
         wsReconnectDelay.current = 1000;
+        if (!isWebModeRef.current) {
+          fetch("/api/voice/daemon")
+            .then((res) => (res.ok ? res.json() : null))
+            .then((d) => {
+              if (!disposed && d && !isWebModeRef.current) {
+                setWakeWordActive(Boolean(d.active && d.stream_open));
+              }
+            })
+            .catch(() => {
+              if (!disposed && !isWebModeRef.current) {
+                setWakeWordActive(false);
+              }
+            });
+        }
         if (wsPingTimer) clearInterval(wsPingTimer);
         wsPingTimer = setInterval(() => {
           if (ws.readyState === WebSocket.OPEN) {
@@ -417,6 +446,9 @@ export default function App() {
           wsPingTimer = null;
         }
         setWsConnected(false);
+        if (!isWebModeRef.current) {
+          setWakeWordActive(false);
+        }
         wsRef.current = null;
         if (disposed) return;
         if (ev.code === 4423) {
@@ -468,7 +500,11 @@ export default function App() {
               },
             ]);
           } else if (data.type === "voice_daemon_status") {
-            if (typeof data.active === "boolean") setWakeWordActive(data.active);
+            if ("stream_open" in data) {
+              setWakeWordActive(Boolean(data.active && data.stream_open));
+            } else if (typeof data.active === "boolean") {
+              setWakeWordActive(data.active);
+            }
           } else if (data.type === "mic_muted") {
             if (typeof data.muted === "boolean") setMicMuted(data.muted);
           } else if (data.type === "clap_config") {
@@ -1542,40 +1578,50 @@ export default function App() {
             </button>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400">
+          <div
+            className={`inline-flex items-center gap-1.5 text-[10px] font-mono ${
+              !isWebMode && !wsConnected
+                ? "text-amber-300 bg-red-500/15 border border-amber-400/40 px-2.5 py-0.5 rounded-full"
+                : "text-slate-400"
+            }`}
+          >
             <Icons8Icon
-              name={clapFlash ? "applause" : "radio"}
+              name={!isWebMode && !wsConnected ? "alert-triangle" : clapFlash ? "applause" : "radio"}
               size={12}
               className={
-                clapFlash
-                  ? "text-emerald-300 animate-bounce"
-                  : micMuted
-                    ? "text-red-400"
-                    : wakeWordActive
-                      ? "text-emerald-400 animate-pulse"
-                      : "text-slate-500"
+                !isWebMode && !wsConnected
+                  ? "text-red-400 animate-pulse"
+                  : clapFlash
+                    ? "text-emerald-300 animate-bounce"
+                    : micMuted
+                      ? "text-red-400"
+                      : wakeWordActive
+                        ? "text-emerald-400 animate-pulse"
+                        : "text-slate-500"
               }
             />
             <span>
-              {clapFlash
-                ? "Ativação detectada · ouvindo senhor!"
-                : micMuted
-                  ? "Voz silenciada"
-                  : isWebMode
-                    ? !handsFreeWeb
-                      ? "Microfone desligado · clique no mic para falar ou ative o rádio para chamar \"FRYIVS\""
-                      : micDeniedReason
-                        ? "Microfone bloqueado · clique no mic para ativar"
-                        : neuralVoiceReady
-                          ? clapEnabled
-                            ? 'Escuta ativa · diga "FRYIVS" ou bata 2 palmas'
-                            : 'Escuta ativa · diga "FRYIVS"'
-                          : "Carregando detecção \"FRYIVS\" (ONNX)..."
-                    : wakeWordActive
-                      ? clapEnabled
-                        ? 'Escuta ativa · diga "FRYIVS" ou bata 2 palmas'
-                        : 'Escuta ativa · diga "FRYIVS"'
-                      : "Escuta em espera"}
+              {!isWebMode && !wsConnected
+                ? "Servidor local desconectado · inicie iniciar_fryivs.bat"
+                : clapFlash
+                  ? "Ativação detectada · ouvindo senhor!"
+                  : micMuted
+                    ? "Voz silenciada"
+                    : isWebMode
+                      ? !handsFreeWeb
+                        ? "Microfone desligado · clique no mic para falar ou ative o rádio para chamar \"FRYIVS\""
+                        : micDeniedReason
+                          ? "Microfone bloqueado · clique no mic para ativar"
+                          : neuralVoiceReady
+                            ? clapEnabled
+                              ? 'Escuta ativa · diga "FRYIVS" ou bata 2 palmas'
+                              : 'Escuta ativa · diga "FRYIVS"'
+                            : "Carregando detecção \"FRYIVS\" (ONNX)..."
+                      : wakeWordActive
+                        ? clapEnabled
+                          ? 'Escuta ativa · diga "FRYIVS" ou bata 2 palmas'
+                          : 'Escuta ativa · diga "FRYIVS"'
+                        : "Escuta em espera"}
             </span>
           </div>
         </div>

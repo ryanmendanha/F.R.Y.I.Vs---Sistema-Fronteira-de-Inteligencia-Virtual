@@ -377,7 +377,7 @@ export class WebVoiceEngine {
       this.worker = new WakeWordWasmController({
         modelsBaseUrl: this.options.modelsBaseUrl ?? "/static/models/",
         ortBaseUrl: this.options.ortBaseUrl ?? "/static/ort/",
-        wakeThreshold: this.options.wakeThreshold ?? 0.72,
+        wakeThreshold: this.options.wakeThreshold ?? 0.60,
         vadPosThreshold: 0.6,
         vadNegThreshold: 0.35,
         vadRedemptionMs: 600,

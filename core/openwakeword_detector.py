@@ -26,8 +26,8 @@ FRYIVS_ONNX_PATH: Final[Path] = MODELS_DIR / "fryivs.onnx"
 FRYIVS_VERIFIER_PATH: Final[Path] = MODELS_DIR / "fryivs_verifier.pkl"
 
 OWW_STEP_SAMPLES: Final[int] = 1280
-DEFAULT_OWW_THRESHOLD: Final[float] = 0.55
-DEFAULT_VAD_THRESHOLD: Final[float] = 0.40
+DEFAULT_OWW_THRESHOLD: Final[float] = 0.50
+DEFAULT_VAD_THRESHOLD: Final[float] = 0.0
 
 
 def _limiar_oww() -> float:
@@ -133,7 +133,7 @@ class OpenWakeWordDetector:
             self._oww_model = Model(
                 wakeword_models=[str(FRYIVS_ONNX_PATH)],
                 custom_verifier_models=verifier_dict,
-                custom_verifier_threshold=0.25,
+                custom_verifier_threshold=0.10,
                 vad_threshold=self.vad_threshold,
                 inference_framework="onnx",
             )

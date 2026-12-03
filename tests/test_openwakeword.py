@@ -10,6 +10,8 @@ import pytest
 from faster_whisper.audio import decode_audio
 
 from core.openwakeword_detector import (
+    DEFAULT_OWW_THRESHOLD,
+    DEFAULT_VAD_THRESHOLD,
     FRYIVS_ONNX_PATH,
     FRYIVS_VERIFIER_PATH,
     OpenWakeWordDetector,
@@ -103,4 +105,90 @@ class TestOpenWakeWordEngine:
 
         assert comandos == ["abra o primeiro link"]
         assert daemon.estado == "DORMINDO"
+
+    @pytest.mark.skipif(not VOZ_M4A.exists(), reason="Arquivo voz-capta/voz.m4a não encontrado")
+    def test_openwakeword_streaming_sem_corte_de_cauda(self):
+        assert DEFAULT_OWW_THRESHOLD == 0.50
+        assert DEFAULT_VAD_THRESHOLD == 0.0
+
+        detector = OpenWakeWordDetector()
+        assert detector.threshold == 0.50
+        assert detector.vad_threshold == 0.0
+        assert getattr(detector._oww_model, "vad_threshold", None) == 0.0
+        assert getattr(detector._oww_model, "custom_verifier_threshold", None) == pytest.approx(0.10)
+
+        audio = decode_audio(str(VOZ_M4A), sampling_rate=SAMPLE_RATE).astype(np.float32)
+        segmentos = extrair_segmentos_voz_m4a(audio)
+        assert len(segmentos) == 5
+
+        streaming_hits = 0
+        picos = []
+        for seg in segmentos:
+            detector.reset()
+            stream = np.concatenate([
+                np.zeros(CHUNK_SIZE * 5, dtype=np.float32),
+                seg,
+                np.zeros(CHUNK_SIZE * 6, dtype=np.float32),
+            ])
+            ativou_seg = False
+            max_s = 0.0
+            for idx in range(0, len(stream) - CHUNK_SIZE + 1, CHUNK_SIZE):
+                ok, s = detector.processar_chunk(stream[idx : idx + CHUNK_SIZE])
+                if s > max_s:
+                    max_s = s
+                if ok:
+                    ativou_seg = True
+            picos.append(round(max_s, 4))
+            if ativou_seg:
+                streaming_hits += 1
+
+        assert streaming_hits == 5, (
+            f"Streaming sem corte de cauda deveria detectar 5/5 em voz.m4a, "
+            f"obtido {streaming_hits}/5 (picos={picos})"
+        )
+
+    def test_openwakeword_parametros_e_streaming_frame_de_cauda(self):
+        assert DEFAULT_OWW_THRESHOLD == 0.50
+        assert DEFAULT_VAD_THRESHOLD == 0.0
+
+        detector = OpenWakeWordDetector()
+        assert detector.disponivel is True
+        assert detector.threshold == 0.50
+        assert detector.vad_threshold == 0.0
+        assert getattr(detector._oww_model, "vad_threshold", None) == 0.0
+        assert getattr(detector._oww_model, "custom_verifier_threshold", None) == pytest.approx(0.10)
+
+        # Valida streaming em chunks de 1600 amostras acumulando para frames de 1280 amostras (80ms)
+        # incluindo pico 0.99 no frame de cauda silencioso (offset_tail=1280) sem corte de VAD.
+        class TailPeakModel:
+            def __init__(self) -> None:
+                self.frames_seen: list[np.ndarray] = []
+
+            def predict(self, frame: np.ndarray) -> dict[str, float]:
+                self.frames_seen.append(frame.copy())
+                if len(self.frames_seen) == 5:
+                    return {"fryivs": 0.99}
+                return {"fryivs": 0.02}
+
+            def reset(self) -> None:
+                self.frames_seen.clear()
+
+        detector._oww_model = TailPeakModel()
+        detector.reset()
+
+        # 4 chunks de 1600 amostras = 6400 amostras = exatos 5 frames de 1280 amostras
+        # (o 5º frame cai integralmente na cauda silenciosa após a fala)
+        fala = np.full(CHUNK_SIZE, 0.05, dtype=np.float32)
+        cauda_silenciosa = np.zeros(CHUNK_SIZE, dtype=np.float32)
+        resultados = [
+            detector.processar_chunk(fala),
+            detector.processar_chunk(fala),
+            detector.processar_chunk(fala),
+            detector.processar_chunk(cauda_silenciosa),
+        ]
+
+        assert len(detector._oww_model.frames_seen) == 5
+        assert len(detector._pcm_remainder) == 0
+        assert resultados[-1] == (True, 0.99)
+        assert detector.pico_recente == 0.99
 

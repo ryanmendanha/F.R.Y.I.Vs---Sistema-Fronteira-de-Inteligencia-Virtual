@@ -62,8 +62,8 @@ let melSession: ort.InferenceSession | null = null;
 let embSession: ort.InferenceSession | null = null;
 let wakeSession: ort.InferenceSession | null = null;
 
-// Parâmetros configuráveis (conservadores para evitar falsos positivos em conversa comum)
-let wakeThreshold = 0.72;
+// Parâmetros configuráveis (equilibrados para chamada curta "FRYIVS" sem falsos positivos)
+let wakeThreshold = 0.60;
 let vadPosThreshold = 0.6;
 let vadNegThreshold = 0.35;
 let vadRedemptionMs = 600;
@@ -100,6 +100,8 @@ const melRing = new Float32Array(MEL_WINDOW_FRAMES * MEL_BINS);
 let melFramesCount = 0;
 const featRing = new Float32Array(FEATURE_FRAMES * EMBEDDING_DIM);
 let featFramesCount = 0;
+let owwTailMs = 0;
+let cachedSilenceEmb: Float32Array | null = null;
 let lastWakeAt = 0;
 
 // Fila sequencial para evitar chamadas concorrentes ao ORT WASM
@@ -125,10 +127,46 @@ function resetVadState(): void {
 function resetOwwState(): void {
   owwRawTail.fill(0);
   owwPendingLen = 0;
-  melRing.fill(0);
-  melFramesCount = 0;
-  featRing.fill(0);
-  featFramesCount = 0;
+  owwTailMs = 0;
+  wakeConsecutiveHits = 0;
+  if (cachedSilenceEmb) {
+    melRing.fill(2.0);
+    melFramesCount = MEL_WINDOW_FRAMES;
+    for (let i = 0; i < FEATURE_FRAMES; i++) {
+      featRing.set(cachedSilenceEmb, i * EMBEDDING_DIM);
+    }
+    featFramesCount = FEATURE_FRAMES;
+  } else {
+    melRing.fill(0);
+    melFramesCount = 0;
+    featRing.fill(0);
+    featFramesCount = 0;
+  }
+}
+
+async function warmOwwWithSilence(): Promise<void> {
+  owwRawTail.fill(0);
+  owwPendingLen = 0;
+  owwTailMs = 0;
+  wakeConsecutiveHits = 0;
+  melRing.fill(2.0);
+  melFramesCount = MEL_WINDOW_FRAMES;
+
+  if (!embSession) {
+    featRing.fill(0);
+    featFramesCount = 0;
+    return;
+  }
+
+  const embOut = await embSession.run({
+    input_1: new ort.Tensor("float32", melRing, [1, MEL_WINDOW_FRAMES, MEL_BINS, 1]),
+  });
+  const silenceEmb = (embOut.conv2d_19.data as Float32Array).subarray(0, EMBEDDING_DIM);
+  cachedSilenceEmb = new Float32Array(silenceEmb);
+  for (let i = 0; i < FEATURE_FRAMES; i++) {
+    featRing.set(silenceEmb, i * EMBEDDING_DIM);
+  }
+  featFramesCount = FEATURE_FRAMES;
 }
 
 function resetCaptureState(): void {
@@ -271,22 +309,19 @@ async function runOwwStep(stepInt16Float: Float32Array): Promise<void> {
   const score = (wakeOut.output.data as Float32Array)[0] ?? 0;
 
   const now = Date.now();
-  if (score >= Math.max(0.65, wakeThreshold - 0.07)) {
+  if (score >= Math.max(0.45, wakeThreshold - 0.07)) {
     wakeConsecutiveHits += 1;
   } else {
     wakeConsecutiveHits = 0;
   }
 
-  // Exige 2 frames consecutivos positivos (160 ms) ou pico muito alto (>= 0.86) para evitar falsos positivos
+  // Exige 2 frames consecutivos positivos (160 ms) ou pico alto (>= 0.78) para evitar falsos positivos
   const confirmedWake =
-    (score >= wakeThreshold && wakeConsecutiveHits >= 2) || score >= 0.86;
+    (score >= wakeThreshold && wakeConsecutiveHits >= 2) || score >= 0.78;
 
   if (confirmedWake && now - lastWakeAt >= 3000) {
     lastWakeAt = now;
-    wakeConsecutiveHits = 0;
-    // Reseta o buffer de features para evitar duplo disparo no próximo passo de 80 ms
-    featRing.fill(0);
-    featFramesCount = 0;
+    await warmOwwWithSilence();
     post({ type: "wake_detected", score });
   }
 }
@@ -346,13 +381,17 @@ async function processFrame(frame: Float32Array): Promise<void> {
   }
 
   if (mode === "sleeping") {
-    // Executa o pipeline openWakeWord SOMENTE quando Silero VAD detectar fala (economia de CPU/bateria)
+    // Executa o pipeline openWakeWord quando Silero VAD detectar fala + cauda de 480 ms pós-fala
+    // (capturando o offset_tail=1280 onde fryivs.onnx atinge pico 0.99)
     if (vadSpeaking) {
+      owwTailMs = 480;
       await feedWakeWordFrame(frame);
-    } else if (prevSpeaking && !vadSpeaking) {
-      // Limpa buffers ao fim de cada fala para que frases não relacionadas nunca se fundam em falso wake
-      wakeConsecutiveHits = 0;
-      resetOwwState();
+    } else if (owwTailMs > 0) {
+      owwTailMs = Math.max(0, owwTailMs - FRAME_MS);
+      await feedWakeWordFrame(frame);
+      if (owwTailMs === 0) {
+        wakeConsecutiveHits = 0;
+      }
     }
     return;
   }
@@ -449,8 +488,8 @@ async function initModels(msg: Extract<VoiceWorkerInMessage, { type: "init" }>):
     embSession = sEmb;
     wakeSession = sWake;
     resetVadState();
-    resetOwwState();
     resetCaptureState();
+    await warmOwwWithSilence();
     initialized = true;
 
     post({
@@ -483,6 +522,8 @@ workerScope.onmessage = (ev: MessageEvent<VoiceWorkerInMessage>) => {
 
   if (msg.type === "set_mode") {
     mode = msg.mode;
+    owwTailMs = 0;
+    wakeConsecutiveHits = 0;
     if (mode === "listening") {
       resetCaptureState();
       if (msg.preservePreRoll) {

@@ -19,7 +19,9 @@ from typing import Final
 
 VARIANTES: Final[frozenset[str]] = frozenset({
     "fryivs", "fryvis", "frives", "fraives", "fraivis", "frayvis", "fraivs",
-    "fraivz", "frivis", "friives", "fraive", "fraivis", "frayves", "fryves",
+    "fraivz", "frivis", "friives", "fraive", "frayves", "fryves",
+    "frive", "fryve", "freives", "flyvis", "flives", "prays", "praise",
+    "frais", "fravis",
 })
 
 NEGATIVOS: Final[frozenset[str]] = frozenset({
@@ -29,7 +31,7 @@ NEGATIVOS: Final[frozenset[str]] = frozenset({
     "frei", "freis", "freios", "freio", "fraco", "fracos", "frade",
 })
 
-LIMIAR_PADRAO: Final[float] = 0.80
+LIMIAR_PADRAO: Final[float] = 0.76
 
 
 def _limiar() -> float:
@@ -53,9 +55,13 @@ def _similaridade(token: str) -> float:
 
 
 def _eh_nome(token: str, limiar: float) -> bool:
-    if not token.startswith("fr") or token in NEGATIVOS or len(token) < 5:
+    if token in NEGATIVOS:
         return False
-    return token in VARIANTES or _similaridade(token) >= limiar
+    if token in VARIANTES:
+        return True
+    if not token.startswith("fr") or len(token) < 5:
+        return False
+    return _similaridade(token) >= limiar
 
 
 def contem_nome(texto: str, limiar: float | None = None) -> tuple[bool, str]:
@@ -72,7 +78,7 @@ def contem_nome(texto: str, limiar: float | None = None) -> tuple[bool, str]:
         return False, ""
 
     qtd_nomes = sum(1 for t in toks if _eh_nome(t, lim))
-    if qtd_nomes >= 2:
+    if qtd_nomes >= 3:
         nao_nomes = [t for t in toks if not _eh_nome(t, lim)]
         if len(nao_nomes) <= 2:
             return False, ""

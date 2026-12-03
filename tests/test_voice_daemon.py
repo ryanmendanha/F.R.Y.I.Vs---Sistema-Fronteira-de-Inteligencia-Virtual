@@ -213,6 +213,115 @@ class TestVoiceDaemonStateMachine:
         assert comandos_executados == []
         assert daemon.estado == "DORMINDO"
 
+    def test_calibracao_ruido_realtek_acorda_com_fala_suave_e_fallback_oww(self):
+        class FakeOWWDetector:
+            disponivel = True
+
+            def __init__(self) -> None:
+                self.resets = 0
+                self._call = 0
+
+            def processar_chunk(self, chunk: np.ndarray) -> tuple[bool, float]:
+                self._call += 1
+                rms = float(np.sqrt(np.mean(chunk ** 2)))
+                if rms >= 0.015:
+                    return True, 0.88
+                return False, 0.02
+
+            def detectar_em_segmento(self, _seg: np.ndarray) -> tuple[bool, float]:
+                return True, 0.88
+
+            def reset(self) -> None:
+                self.resets += 1
+
+        fake_oww = FakeOWWDetector()
+        senhor_tocado = []
+        comandos_executados = []
+
+        daemon = VoiceDaemon(
+            transcrever_wake_fn=lambda _a: "",
+            transcrever_cmd_fn=lambda _a: "abra a calculadora",
+            tocar_senhor_fn=lambda: senhor_tocado.append(True),
+            executar_comando_fn=lambda cmd: comandos_executados.append(cmd),
+            tocando_fn=lambda: False,
+            oww_detector=fake_oww,  # type: ignore[arg-type]
+            usar_openwakeword=True,
+        )
+
+        assert daemon.limiar_rms == 0.020
+        daemon._warmup_restante = 6
+        for _ in range(12):
+            daemon.processar_chunk(_bloco_fala(0.0014))
+
+        assert daemon.limiar_rms == 0.015
+        assert daemon.estado == "DORMINDO"
+
+        # Fala suave (0.018 RMS) onde Whisper retorna "" mas openWakeWord confirma (0.88 >= 0.55)
+        for _ in range(4):
+            daemon.processar_chunk(_bloco_fala(0.018))
+        for _ in range(4):
+            daemon.processar_chunk(_bloco_fala(0.0014))
+
+        assert len(senhor_tocado) == 1
+        assert fake_oww.resets >= 1
+        assert daemon.estado == "OUVINDO_PEDIDO"
+
+        # Pedido subsequente suave (> limiar_rms * 0.85 = 0.01275) com 4 chunks (min_pedido_chunks = 4)
+        for _ in range(4):
+            daemon.processar_chunk(_bloco_fala(0.014))
+        for _ in range(8):
+            daemon.processar_chunk(_bloco_fala(0.0014))
+
+        assert comandos_executados == ["abra a calculadora"]
+        assert daemon.estado == "DORMINDO"
+
+    def test_oww_streaming_inicia_captura_mesmo_abaixo_do_limiar_rms(self):
+        class SoftOWWDetector:
+            disponivel = True
+
+            def __init__(self) -> None:
+                self.triggered = False
+
+            def processar_chunk(self, chunk: np.ndarray) -> tuple[bool, float]:
+                rms = float(np.sqrt(np.mean(chunk ** 2)))
+                if rms >= 0.010:
+                    self._hits += 1
+                    # Dispara apenas no 5º chunk (simulando pico no fim da palavra)
+                    if self._hits == 5 and not self.triggered:
+                        self.triggered = True
+                        return True, 0.91
+                return False, 0.01
+
+            def detectar_em_segmento(self, _seg: np.ndarray) -> tuple[bool, float]:
+                return False, 0.01
+
+            def reset(self) -> None:
+                pass
+
+        detector = SoftOWWDetector()
+        detector._hits = 0
+        senhor_tocado = []
+        daemon = VoiceDaemon(
+            transcrever_wake_fn=lambda _a: "",
+            tocar_senhor_fn=lambda: senhor_tocado.append(True),
+            executar_comando_fn=lambda _cmd: None,
+            tocando_fn=lambda: False,
+            oww_detector=detector,  # type: ignore[arg-type]
+            usar_openwakeword=True,
+        )
+        for _ in range(8):
+            daemon.processar_chunk(_bloco_fala(0.0014))
+
+        # 5 chunks de fala suave (0.012 <= limiar_rms=0.015), OWW dispara só no 5º chunk (>= 0.006)
+        # -> captura inicia via oww_ativou com voz_ativa=1 e RMS agregado ~0.0085 >= 0.008
+        for _ in range(5):
+            daemon.processar_chunk(_bloco_fala(0.012))
+        for _ in range(4):
+            daemon.processar_chunk(_bloco_fala(0.0014))
+
+        assert len(senhor_tocado) == 1
+        assert daemon.estado == "OUVINDO_PEDIDO"
+
 
 class TestWebCoPilotNavigation:
     """Valida resolução de links ordinais e roteamento de navegação na aba aberta."""

@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from core.stt import SAMPLE_RATE, _rms, transcrever
+from core.stt import SAMPLE_RATE, _rms, eh_alucinacao_whisper, transcrever
 from core.voice_daemon import WAKE_PROMPT
-from core.wake_word import comando_util, contem_nome, normalizar
+from core.wake_word import LIMIAR_PADRAO, comando_util, contem_nome, normalizar
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 VOZ_M4A = ROOT_DIR / "voz-capta" / "voz.m4a"
@@ -34,6 +34,16 @@ class TestWakeWordPhonetics:
             "Fra ives",
             "Oi Frives!",
             "Olá Fraives",
+            "Frives, Frives",
+            "Frives, Frives!",
+            "Flyvis",
+            "Flives",
+            "Prays",
+            "Praise",
+            "Freives",
+            "Fryve",
+            "Frais",
+            "Fravis",
         ],
     )
     def test_detecta_variacoes_do_nome_isolado(self, frase: str):
@@ -76,6 +86,21 @@ class TestWakeWordPhonetics:
 
     def test_normalizar_remove_acentos_e_pontuacao(self):
         assert normalizar("Olá, F.R.Y.I.Vs!") == "ola fryivs"
+
+    def test_dupla_chamada_e_novas_variantes_vs_tripla_alucinacao(self):
+        assert LIMIAR_PADRAO == 0.76
+        for positiva in ("Frives, Frives", "Flyvis", "Prays"):
+            chamou, resto = contem_nome(positiva)
+            assert chamou is True, f"Variante deveria ser aceita: {positiva!r}"
+            assert comando_util(resto) is False
+            assert eh_alucinacao_whisper(positiva) is False
+
+        for negativa in ("Frives Frives Fraives", "drive", "drives"):
+            chamou_neg, resto_neg = contem_nome(negativa)
+            assert chamou_neg is False, f"Entrada deveria ser rejeitada: {negativa!r}"
+            assert resto_neg == ""
+        assert eh_alucinacao_whisper("Frives Frives Fraives") is True
+        assert eh_alucinacao_whisper("Frives Frives Frives") is True
 
 
 class TestWakeWordAudioSample:
