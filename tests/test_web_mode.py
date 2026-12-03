@@ -242,3 +242,72 @@ def test_web_voice_transcribe_endpoint(
     assert audio_res.status_code == 200
     assert audio_res.content.startswith(b"ID3FAKEAUDIO")
 
+
+def test_e2ee_status_returns_server_time_and_unlock_with_server_time_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import time
+    from core import e2ee_auth
+    import server
+
+    pw = "Fryivs#ClockSkew2026"
+    pw_hash = e2ee_auth.hash_password(pw, iterations=100_000)
+
+    monkeypatch.setenv("FRYIVS_MODE", "web")
+    monkeypatch.setenv("FRYIVS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("FRYIVS_REQUIRE_E2EE_PASSWORD", "true")
+    monkeypatch.setenv("FRYIVS_VOICE_PASSWORD_HASH", pw_hash)
+    monkeypatch.delenv("FRYIVS_VOICE_PASSWORD", raising=False)
+    e2ee_auth.reset_e2ee_state(lock_enforcement=True)
+
+    client = TestClient(server.app)
+
+    # 1. GET /api/auth/e2ee/status deve expor server_time numérico (Unix epoch em segundos)
+    before = time.time()
+    ch_skew = client.get("/api/auth/e2ee/status")
+    after = time.time()
+    assert ch_skew.status_code == 200
+    ch_skew_data = ch_skew.json()
+    assert "server_time" in ch_skew_data
+    assert isinstance(ch_skew_data["server_time"], (int, float))
+    assert before - 5.0 <= float(ch_skew_data["server_time"]) <= after + 5.0
+
+    # 2. Anti-replay continua 100% ativo: timestamp de relógio dessincronizado (+1h) é rejeitado com 401
+    skewed_payload, _, _ = e2ee_auth.create_encrypted_unlock_payload(
+        password=pw,
+        server_pubkey_jwk=ch_skew_data["server_pubkey_jwk"],
+        challenge_nonce=ch_skew_data["challenge_nonce"],
+        timestamp=float(ch_skew_data["server_time"]) + 3600.0,
+    )
+    res_skew = client.post("/api/auth/e2ee/unlock", json=skewed_payload)
+    assert res_skew.status_code == 401
+    assert "Timestamp do handshake E2EE fora da janela permitida" in res_skew.json()["detail"]
+
+    # 3. Unlock usando timestamp=ch_data["server_time"] funciona perfeitamente (imune a clock skew do cliente)
+    ch = client.get("/api/auth/e2ee/status")
+    assert ch.status_code == 200
+    ch_data = ch.json()
+    assert isinstance(ch_data["server_time"], (int, float))
+    nonce = ch_data["challenge_nonce"]
+
+    unlock_payload, handshake_key, _ = e2ee_auth.create_encrypted_unlock_payload(
+        password=pw,
+        server_pubkey_jwk=ch_data["server_pubkey_jwk"],
+        challenge_nonce=nonce,
+        timestamp=ch_data["server_time"],
+    )
+    res_ok = client.post("/api/auth/e2ee/unlock", json=unlock_payload)
+    assert res_ok.status_code == 200, res_ok.text
+    enc_resp = res_ok.json()["encrypted_response"]
+    dec = e2ee_auth.decrypt_aes_gcm(
+        handshake_key,
+        enc_resp["iv_b64"],
+        enc_resp["ciphertext_b64"],
+        aad=nonce.encode("utf-8"),
+    )
+    assert dec.get("session_token")
+
+    e2ee_auth.reset_e2ee_state(lock_enforcement=None)
+
+

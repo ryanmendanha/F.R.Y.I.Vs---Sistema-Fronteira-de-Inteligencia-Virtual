@@ -24,6 +24,7 @@ export interface E2EEStatusResponse {
   challenge_nonce: string;
   challenge_ttl_seconds: number;
   protocol: string;
+  server_time?: number;
   lockout_remaining_seconds?: number;
 }
 
@@ -213,6 +214,7 @@ export async function performE2EEUnlock(password: string): Promise<E2EESession> 
 
   // 1. Obtém chave pública efêmera P-256 do servidor e challenge_nonce único
   const status = await fetchE2EEStatus();
+  const fetchedAtMs = Date.now();
   if (status.lockout_remaining_seconds && status.lockout_remaining_seconds > 0) {
     throw new E2EEAuthError(
       `Muitas tentativas falhas. Tente novamente em ${status.lockout_remaining_seconds}s.`,
@@ -281,11 +283,16 @@ export async function performE2EEUnlock(password: string): Promise<E2EESession> 
   );
 
   // 5. Criptografa { password, timestamp } com AES-256-GCM antes de sair do navegador
+  const syncedTs =
+    typeof status.server_time === "number"
+      ? status.server_time + (Date.now() - fetchedAtMs) / 1000
+      : Date.now() / 1000;
+
   const encryptedRequest = await encryptJsonAesGcm(
     handshakeKey,
     {
       password,
-      timestamp: Math.floor(Date.now() / 1000),
+      timestamp: syncedTs,
     },
     nonceBytes,
   );

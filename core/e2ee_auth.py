@@ -698,6 +698,7 @@ def get_e2ee_status(
         "server_pubkey_jwk": server_pubkey_jwk,
         "challenge_nonce": nonce,
         "challenge_ttl_seconds": int(CHALLENGE_TTL_SECONDS),
+        "server_time": now,
         "protocol": E2EE_PROTOCOL,
         "lockout_remaining_seconds": int(lockout_remaining) if lockout_remaining > 0 else 0,
     }
