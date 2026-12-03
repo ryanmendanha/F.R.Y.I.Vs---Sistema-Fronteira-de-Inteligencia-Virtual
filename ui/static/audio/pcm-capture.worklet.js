@@ -84,7 +84,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
     const crest = peak / rms;
     const hfRatio = sumSq > 1e-9 ? hpSumSq / (sumSq * 2.0) : 0;
 
-    if (peak < 0.14 || crest < 2.8 || hfRatio < 0.2) {
+    if (peak < 0.28 || crest < 3.5 || hfRatio < 0.28) {
       if (this.clapTimes.length > 0 && nowSec - this.clapTimes[this.clapTimes.length - 1] > 0.85) {
         this.clapTimes = [];
       }

@@ -62,12 +62,12 @@ let melSession: ort.InferenceSession | null = null;
 let embSession: ort.InferenceSession | null = null;
 let wakeSession: ort.InferenceSession | null = null;
 
-// Parâmetros configuráveis
-let wakeThreshold = 0.5;
-let vadPosThreshold = 0.55;
+// Parâmetros configuráveis (conservadores para evitar falsos positivos em conversa comum)
+let wakeThreshold = 0.72;
+let vadPosThreshold = 0.6;
 let vadNegThreshold = 0.35;
 let vadRedemptionMs = 600;
-let bargeInMs = 350;
+let wakeConsecutiveHits = 0;
 
 // Estado Silero VAD (h, c: [2, 1, 64])
 let vadH = new Float32Array(2 * 1 * 64);
@@ -91,10 +91,6 @@ let captureSamples = 0;
 let captureSpeechStarted = false;
 let captureSilenceMs = 0;
 let listenElapsedMs = 0;
-
-// Barge-in (modo speaking)
-let bargeInSpeechMs = 0;
-let lastBargeInAt = 0;
 
 // Pipeline openWakeWord
 let owwRawTail = new Float32Array(OWW_OVERLAP_SAMPLES); // últimos 480 samples int16-scaled
@@ -275,8 +271,19 @@ async function runOwwStep(stepInt16Float: Float32Array): Promise<void> {
   const score = (wakeOut.output.data as Float32Array)[0] ?? 0;
 
   const now = Date.now();
-  if (score >= wakeThreshold && now - lastWakeAt >= 2500) {
+  if (score >= Math.max(0.65, wakeThreshold - 0.07)) {
+    wakeConsecutiveHits += 1;
+  } else {
+    wakeConsecutiveHits = 0;
+  }
+
+  // Exige 2 frames consecutivos positivos (160 ms) ou pico muito alto (>= 0.86) para evitar falsos positivos
+  const confirmedWake =
+    (score >= wakeThreshold && wakeConsecutiveHits >= 2) || score >= 0.86;
+
+  if (confirmedWake && now - lastWakeAt >= 3000) {
     lastWakeAt = now;
+    wakeConsecutiveHits = 0;
     // Reseta o buffer de features para evitar duplo disparo no próximo passo de 80 ms
     featRing.fill(0);
     featFramesCount = 0;
@@ -342,25 +349,17 @@ async function processFrame(frame: Float32Array): Promise<void> {
     // Executa o pipeline openWakeWord SOMENTE quando Silero VAD detectar fala (economia de CPU/bateria)
     if (vadSpeaking) {
       await feedWakeWordFrame(frame);
+    } else if (prevSpeaking && !vadSpeaking) {
+      // Limpa buffers ao fim de cada fala para que frases não relacionadas nunca se fundam em falso wake
+      wakeConsecutiveHits = 0;
+      resetOwwState();
     }
     return;
   }
 
   if (mode === "speaking") {
-    // Barge-in neural: exige fala sustentada (> bargeInMs) com limiar um pouco maior para ignorar eco residual
-    const bargeThreshold = Math.max(vadPosThreshold, 0.62);
-    if (prob >= bargeThreshold) {
-      bargeInSpeechMs += FRAME_MS;
-      const now = Date.now();
-      if (bargeInSpeechMs >= bargeInMs && now - lastBargeInAt >= 1500) {
-        lastBargeInAt = now;
-        const dur = Math.round(bargeInSpeechMs);
-        bargeInSpeechMs = 0;
-        post({ type: "barge_in_speech", durationMs: dur, prob });
-      }
-    } else if (prob < vadNegThreshold) {
-      bargeInSpeechMs = Math.max(0, bargeInSpeechMs - FRAME_MS * 2);
-    }
+    // Não dispara barge-in automático por VAD (eco das caixas de som causava loop infinito de escuta).
+    // Para interromper a fala, o usuário pode clicar no botão de microfone ou em Parar (X).
     return;
   }
 
@@ -423,7 +422,6 @@ async function initModels(msg: Extract<VoiceWorkerInMessage, { type: "init" }>):
     if (typeof msg.vadPosThreshold === "number") vadPosThreshold = msg.vadPosThreshold;
     if (typeof msg.vadNegThreshold === "number") vadNegThreshold = msg.vadNegThreshold;
     if (typeof msg.vadRedemptionMs === "number") vadRedemptionMs = msg.vadRedemptionMs;
-    if (typeof msg.bargeInMs === "number") bargeInMs = msg.bargeInMs;
 
     const origin = workerScope.location.origin;
     const ortPath = new URL(msg.ortBaseUrl || "/static/ort/", origin).href;
@@ -485,7 +483,6 @@ workerScope.onmessage = (ev: MessageEvent<VoiceWorkerInMessage>) => {
 
   if (msg.type === "set_mode") {
     mode = msg.mode;
-    bargeInSpeechMs = 0;
     if (mode === "listening") {
       resetCaptureState();
       if (msg.preservePreRoll) {
@@ -519,7 +516,7 @@ workerScope.onmessage = (ev: MessageEvent<VoiceWorkerInMessage>) => {
     resetVadState();
     resetOwwState();
     resetCaptureState();
-    bargeInSpeechMs = 0;
+    wakeConsecutiveHits = 0;
     return;
   }
 
