@@ -26,9 +26,6 @@ export default defineConfig({
       },
     },
   },
-  worker: {
-    format: "es",
-  },
   // Dev server proxy para o backend FastAPI
   server: {
     port: 5173,

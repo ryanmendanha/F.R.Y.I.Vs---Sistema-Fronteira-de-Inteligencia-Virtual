@@ -1,18 +1,16 @@
 /**
- * Motor de Voz Neural no Navegador (`WebVoiceEngine`) para F.R.Y.I.Vs Web/Cloud Mode:
- * - Um único `MediaStream` (AEC/NS/AGC) conectado a um `AudioWorkletNode` (`pcm-capture.worklet.js`).
- * - Encoder WAV PCM16 mono 16 kHz (compatível com Safari/iOS/Firefox/Chrome).
- * - Pré-cache do áudio de confirmação `GET /api/audio/senhor` (reprodução em ~0 ms ao acordar).
- * - Máquina de estados: SLEEPING -> WAKE_ACK -> LISTENING_CMD -> PROCESSING (+ SPEAKING para barge-in).
- * - Suporte a frase única ("FRYIVS, que horas são?"), 2 palmas (0.14s–0.80s) e barge-in local durante fala.
+ * Motor de Voz Leve no Navegador (`WebVoiceEngine`) para F.R.Y.I.Vs Web/Cloud Mode (Zero ONNX/WASM):
+ * - Um único `MediaStream` (AEC/NS/AGC) conectado ao `AudioWorklet` (`pcm-capture.worklet.js`).
+ * - Modo Palmas (`STANDBY_CLAP`): escuta exclusivamente 2 palmas (0.14s–0.80s), toca "Senhor?" e
+ *   captura o comando com VAD adaptativo por energia RMS em WAV PCM16 mono 16 kHz.
+ * - Modo Push-to-Talk (`LISTENING_CMD`): ao clicar no mic, grava 1 comando e fecha ao terminar.
  */
 
 import { buildE2EEHeaders } from "@/lib/e2ee";
-import { WakeWordWasmController } from "@/lib/wakeWordWasm";
 
 export type WebVoiceState =
   | "IDLE"
-  | "SLEEPING"
+  | "STANDBY_CLAP"
   | "WAKE_ACK"
   | "LISTENING_CMD"
   | "PROCESSING"
@@ -21,9 +19,8 @@ export type WebVoiceState =
 export interface WebVoiceEngineCallbacks {
   onStateChange?: (state: WebVoiceState) => void;
   onReady?: () => void;
-  onWake?: (source: "wake_word" | "double_clap" | "manual", score?: number) => void;
+  onWake?: (source: "double_clap" | "manual") => void;
   onUtteranceReady?: (wavBytes: Uint8Array, durationMs: number) => void;
-  onBargeIn?: () => void;
   onLevel?: (level: number) => void;
   onPermissionDenied?: (reason: string) => void;
   onError?: (message: string) => void;
@@ -32,18 +29,21 @@ export interface WebVoiceEngineCallbacks {
 export interface WebVoiceEngineOptions {
   e2eeToken?: string | null;
   clapEnabled?: boolean;
-  wakeThreshold?: number;
   workletUrl?: string;
-  modelsBaseUrl?: string;
-  ortBaseUrl?: string;
   callbacks?: WebVoiceEngineCallbacks;
 }
 
+const SAMPLE_RATE = 16000;
+const FRAME_SAMPLES = 512;
+const FRAME_MS = (FRAME_SAMPLES / SAMPLE_RATE) * 1000; // 32 ms
+const MAX_CAPTURE_SAMPLES = SAMPLE_RATE * 12; // 12 s
+const NO_SPEECH_TIMEOUT_MS = 6500;
+const SILENCE_HOLD_MS = 900;
+
 /**
  * Codifica PCM Float32 [-1, 1] mono em arquivo WAV PCM 16-bit signed little-endian.
- * Compatível com todos os navegadores (Safari/iOS, Firefox, Chrome) e Gemini STT.
  */
-export function encodeWavPcm16(samples: Float32Array, sampleRate = 16000): Uint8Array {
+export function encodeWavPcm16(samples: Float32Array, sampleRate = SAMPLE_RATE): Uint8Array {
   const numChannels = 1;
   const bitsPerSample = 16;
   const bytesPerSample = bitsPerSample / 8;
@@ -61,8 +61,8 @@ export function encodeWavPcm16(samples: Float32Array, sampleRate = 16000): Uint8
   view.setUint32(4, 36 + dataSize, true);
   writeStr(8, "WAVE");
   writeStr(12, "fmt ");
-  view.setUint32(16, 16, true); // PCM chunk size
-  view.setUint16(20, 1, true); // PCM format
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
   view.setUint16(22, numChannels, true);
   view.setUint32(24, sampleRate, true);
   view.setUint32(28, sampleRate * numChannels * bytesPerSample, true);
@@ -87,7 +87,6 @@ export class WebVoiceEngine {
   private sourceNode: MediaStreamAudioSourceNode | null = null;
   private workletNode: AudioWorkletNode | null = null;
   private silentGain: GainNode | null = null;
-  private worker: WakeWordWasmController | null = null;
 
   private ackBuffer: AudioBuffer | null = null;
   private ackSource: AudioBufferSourceNode | null = null;
@@ -96,17 +95,26 @@ export class WebVoiceEngine {
   private state: WebVoiceState = "IDLE";
   private running = false;
   private muted = false;
-  private clapEnabled = true;
-  private vadCurrentlySpeaking = false;
+  private clapEnabled = false;
   private e2eeToken: string | null = null;
   private options: WebVoiceEngineOptions;
   private callbacks: WebVoiceEngineCallbacks;
+
+  // Buffer de captura de comando (somente quando LISTENING_CMD)
+  private captureChunks: Float32Array[] = [];
+  private captureSamples = 0;
+  private preRoll: Float32Array[] = [];
+  private speechStarted = false;
+  private silenceMs = 0;
+  private elapsedMs = 0;
+  private noiseFloor = 0.008;
+  private noiseSamples: number[] = [];
 
   constructor(options: WebVoiceEngineOptions = {}) {
     this.options = options;
     this.callbacks = options.callbacks ?? {};
     this.e2eeToken = options.e2eeToken ?? null;
-    this.clapEnabled = options.clapEnabled ?? true;
+    this.clapEnabled = options.clapEnabled ?? false;
   }
 
   getState(): WebVoiceState {
@@ -126,12 +134,25 @@ export class WebVoiceEngine {
 
   private syncWorkletConfig(): void {
     if (!this.workletNode) return;
-    const suppressClaps = this.muted || this.state !== "SLEEPING";
+    const capturing = this.running && !this.muted && this.state === "LISTENING_CMD";
+    const clapSuppressed = this.muted || !this.clapEnabled || this.state !== "STANDBY_CLAP";
     this.workletNode.port.postMessage({
       type: "config",
+      capturing,
       clapEnabled: this.clapEnabled,
-      suppressed: suppressClaps,
+      suppressed: clapSuppressed,
     });
+  }
+
+  private resetCapture(): void {
+    this.captureChunks = [];
+    this.captureSamples = 0;
+    this.preRoll = [];
+    this.speechStarted = false;
+    this.silenceMs = 0;
+    this.elapsedMs = 0;
+    this.noiseFloor = 0.008;
+    this.noiseSamples = [];
   }
 
   setE2EEToken(token: string | null): void {
@@ -151,44 +172,29 @@ export class WebVoiceEngine {
     this.muted = muted;
     if (muted) {
       this.stopAckAudio();
-      this.worker?.setMode("paused");
-      if (this.running) this.setState("SLEEPING");
-    } else if (this.running && this.state === "SLEEPING") {
-      this.worker?.setMode("sleeping");
+      this.resetCapture();
+      if (this.running) this.setState("STANDBY_CLAP");
     }
     this.syncWorkletConfig();
   }
 
-  /**
-   * Informa ao motor quando a IA está falando (ativa detecção neural de barge-in)
-   * ou terminou de falar (volta para SLEEPING).
-   */
   setSpeaking(speaking: boolean): void {
     if (!this.running || this.muted) return;
     if (speaking) {
       this.stopAckAudio();
       this.setState("SPEAKING");
-      this.worker?.setMode("speaking");
     } else if (this.state === "SPEAKING" || this.state === "PROCESSING") {
-      this.returnToSleeping();
+      this.returnToStandby();
     }
   }
 
-  returnToSleeping(): void {
+  returnToStandby(): void {
     if (!this.running) return;
     this.stopAckAudio();
-    this.setState("SLEEPING");
-    if (!this.muted) {
-      this.worker?.setMode("sleeping");
-    }
+    this.resetCapture();
+    this.setState("STANDBY_CLAP");
   }
 
-  /**
-   * Clique manual no botão de microfone:
-   * - Em SPEAKING: executa barge-in imediato e começa a escutar o novo comando.
-   * - Em LISTENING_CMD: encerra captura imediatamente e envia o áudio coletado.
-   * - Em SLEEPING/PROCESSING: abre escuta de comando imediatamente.
-   */
   triggerManualListen(): void {
     if (!this.running || this.muted) return;
 
@@ -197,25 +203,91 @@ export class WebVoiceEngine {
     }
 
     if (this.state === "LISTENING_CMD") {
-      this.worker?.flushCapture();
-      return;
-    }
-
-    if (this.state === "SPEAKING") {
-      this.callbacks.onBargeIn?.();
-      this.callbacks.onWake?.("manual");
-      this.enterListeningMode(false);
+      this.finishCommandCapture(true);
       return;
     }
 
     this.callbacks.onWake?.("manual");
-    this.enterListeningMode(false);
+    this.enterListeningMode();
   }
 
-  private enterListeningMode(preservePreRoll: boolean): void {
+  private enterListeningMode(): void {
     this.stopAckAudio();
+    this.resetCapture();
     this.setState("LISTENING_CMD");
-    this.worker?.setMode("listening", preservePreRoll);
+  }
+
+  private finishCommandCapture(force: boolean): void {
+    if (this.state !== "LISTENING_CMD") return;
+
+    const minSamples = force ? SAMPLE_RATE * 0.25 : SAMPLE_RATE * 0.35;
+    if (!this.speechStarted && !force) {
+      this.returnToStandby();
+      return;
+    }
+    if (this.captureSamples < minSamples) {
+      this.returnToStandby();
+      return;
+    }
+
+    const merged = new Float32Array(this.captureSamples);
+    let offset = 0;
+    for (const chunk of this.captureChunks) {
+      merged.set(chunk, offset);
+      offset += chunk.length;
+    }
+    const durationMs = Math.round((this.captureSamples / SAMPLE_RATE) * 1000);
+    this.resetCapture();
+    this.setState("PROCESSING");
+    const wav = encodeWavPcm16(merged, SAMPLE_RATE);
+    this.callbacks.onUtteranceReady?.(wav, durationMs);
+  }
+
+  private handleCaptureFrame(frame: Float32Array, rms: number): void {
+    if (!this.running || this.muted || this.state !== "LISTENING_CMD") return;
+
+    this.callbacks.onLevel?.(Math.min(1, rms * 5.5));
+    this.elapsedMs += FRAME_MS;
+
+    if (!this.speechStarted && this.noiseSamples.length < 8 && rms < 0.05) {
+      this.noiseSamples.push(rms);
+      const med = this.noiseSamples.slice().sort((a, b) => a - b)[Math.floor(this.noiseSamples.length / 2)];
+      this.noiseFloor = Math.max(0.012, Math.min(0.045, med * 3.0));
+    }
+
+    const speechThresh = Math.max(0.014, this.noiseFloor);
+    const silenceThresh = speechThresh * 0.72;
+
+    if (!this.speechStarted) {
+      this.preRoll.push(frame);
+      if (this.preRoll.length > 10) this.preRoll.shift();
+
+      if (rms >= speechThresh) {
+        this.speechStarted = true;
+        this.silenceMs = 0;
+        for (const p of this.preRoll) {
+          this.captureChunks.push(p);
+          this.captureSamples += p.length;
+        }
+        this.preRoll = [];
+      } else if (this.elapsedMs >= NO_SPEECH_TIMEOUT_MS) {
+        this.returnToStandby();
+      }
+      return;
+    }
+
+    this.captureChunks.push(frame);
+    this.captureSamples += frame.length;
+
+    if (rms < silenceThresh) {
+      this.silenceMs += FRAME_MS;
+    } else if (rms >= speechThresh) {
+      this.silenceMs = 0;
+    }
+
+    if (this.silenceMs >= SILENCE_HOLD_MS || this.captureSamples >= MAX_CAPTURE_SAMPLES) {
+      this.finishCommandCapture(false);
+    }
   }
 
   private stopAckAudio(): void {
@@ -256,45 +328,22 @@ export class WebVoiceEngine {
             this.ackTimer = null;
           }
           if (this.running && this.state === "WAKE_ACK") {
-            this.enterListeningMode(false);
+            this.enterListeningMode();
           }
         };
         src.onended = done;
-        // Fallback de segurança caso onended não dispare em algum navegador
         const maxWaitMs = Math.max(350, Math.min(2000, Math.round(this.ackBuffer.duration * 1000) + 120));
         this.ackTimer = setTimeout(done, maxWaitMs);
         src.start(0);
         return;
-      } catch {
-        // segue direto para escuta
-      }
+      } catch {}
     }
 
-    // Sem ack em cache: entra direto em LISTENING_CMD
-    this.enterListeningMode(false);
-  }
-
-  private handleWakeWordDetected(score: number): void {
-    if (!this.running || this.muted || this.state !== "SLEEPING") return;
-
-    this.setState("WAKE_ACK");
-    this.callbacks.onWake?.("wake_word", score);
-
-    // Suporte a frase única ("FRYIVS, que horas são?"):
-    // Aguarda 200 ms: se o usuário continuou falando sem pausa, pula o "Senhor?" e já captura com pre-roll!
-    this.ackTimer = setTimeout(() => {
-      this.ackTimer = null;
-      if (!this.running || this.state !== "WAKE_ACK") return;
-      if (this.vadCurrentlySpeaking) {
-        this.enterListeningMode(true);
-      } else {
-        this.playAckAndListen();
-      }
-    }, 200);
+    this.enterListeningMode();
   }
 
   private handleDoubleClapDetected(): void {
-    if (!this.running || this.muted || !this.clapEnabled || this.state !== "SLEEPING") return;
+    if (!this.running || this.muted || !this.clapEnabled || this.state !== "STANDBY_CLAP") return;
     this.setState("WAKE_ACK");
     this.callbacks.onWake?.("double_clap");
     this.playAckAndListen();
@@ -312,12 +361,10 @@ export class WebVoiceEngine {
       const buf = await res.arrayBuffer();
       if (!this.audioCtx || buf.byteLength < 64) return;
       this.ackBuffer = await this.audioCtx.decodeAudioData(buf);
-    } catch {
-      // Pré-cache é opcional; se falhar, entra direto em LISTENING_CMD
-    }
+    } catch {}
   }
 
-  async start(): Promise<boolean> {
+  async start(initialListenOnce = false): Promise<boolean> {
     if (this.running) return true;
     if (!navigator.mediaDevices?.getUserMedia) {
       this.callbacks.onPermissionDenied?.(
@@ -327,7 +374,6 @@ export class WebVoiceEngine {
     }
 
     try {
-      // 1) Único MediaStream compartilhado para VAD, Wake Word, 2 Palmas, Barge-in e Captura
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -347,7 +393,6 @@ export class WebVoiceEngine {
     }
 
     try {
-      // 2) AudioContext + AudioWorklet (16 kHz downsampling + 2 palmas sem queda de frame)
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -366,53 +411,12 @@ export class WebVoiceEngine {
         channelCount: 1,
       });
 
-      // Mantém o grafo AudioWorklet ativo sem ecoar o microfone nos alto-falantes
       this.silentGain = this.audioCtx.createGain();
       this.silentGain.gain.value = 0;
       this.sourceNode.connect(this.workletNode);
       this.workletNode.connect(this.silentGain);
       this.silentGain.connect(this.audioCtx.destination);
 
-      // 3) Inicializa Web Worker ONNX/WASM (Silero VAD + openWakeWord fryivs.onnx)
-      this.worker = new WakeWordWasmController({
-        modelsBaseUrl: this.options.modelsBaseUrl ?? "/static/models/",
-        ortBaseUrl: this.options.ortBaseUrl ?? "/static/ort/",
-        wakeThreshold: this.options.wakeThreshold ?? 0.60,
-        vadPosThreshold: 0.6,
-        vadNegThreshold: 0.35,
-        vadRedemptionMs: 600,
-        bargeInMs: 350,
-        onVadState: (speaking) => {
-          this.vadCurrentlySpeaking = speaking;
-        },
-        onWakeDetected: (score) => {
-          this.handleWakeWordDetected(score);
-        },
-        onSpeechSegment: (pcm, durationMs) => {
-          if (!this.running) return;
-          this.setState("PROCESSING");
-          this.worker?.setMode("paused");
-          const wav = encodeWavPcm16(pcm, 16000);
-          this.callbacks.onUtteranceReady?.(wav, durationMs);
-        },
-        onListenTimeout: () => {
-          if (this.running && this.state === "LISTENING_CMD") {
-            this.returnToSleeping();
-          }
-        },
-        onBargeInSpeech: () => {
-          if (!this.running || this.muted || this.state !== "SPEAKING") return;
-          this.callbacks.onBargeIn?.();
-          this.enterListeningMode(true);
-        },
-        onError: (msg) => {
-          this.callbacks.onError?.(msg);
-        },
-      });
-
-      await this.worker.init();
-
-      // 4) Liga o fluxo de frames 512 @ 16 kHz e eventos de 2 palmas do AudioWorklet
       this.workletNode.port.onmessage = (ev: MessageEvent) => {
         const data = ev.data as
           | { type: "pcm"; frame: Float32Array; rms: number }
@@ -424,31 +428,29 @@ export class WebVoiceEngine {
           this.handleDoubleClapDetected();
           return;
         }
-
         if (data.type === "pcm") {
-          if (this.state === "LISTENING_CMD") {
-            this.callbacks.onLevel?.(Math.min(1, data.rms * 5.5));
-          }
-          if (!this.muted && this.worker?.isReady()) {
-            this.worker.postPcmFrame(data.frame);
-          }
+          this.handleCaptureFrame(data.frame, data.rms);
         }
       };
 
       this.running = true;
-      this.setState("SLEEPING");
-      this.worker.setMode(this.muted ? "paused" : "sleeping");
-      this.syncWorkletConfig();
+      if (initialListenOnce) {
+        this.resetCapture();
+        this.setState("LISTENING_CMD");
+      } else {
+        this.setState("STANDBY_CLAP");
+      }
 
-      // Pré-carrega o áudio "Senhor?" em paralelo (~0 ms ao acordar)
-      void this.preloadSenhorAck();
+      if (this.clapEnabled) {
+        void this.preloadSenhorAck();
+      }
 
       this.callbacks.onReady?.();
       return true;
     } catch (err) {
       this.stop();
       this.callbacks.onError?.(
-        `Falha ao iniciar escuta neural: ${err instanceof Error ? err.message : String(err)}`,
+        `Falha ao iniciar microfone: ${err instanceof Error ? err.message : String(err)}`,
       );
       return false;
     }
@@ -457,6 +459,7 @@ export class WebVoiceEngine {
   stop(): void {
     this.running = false;
     this.stopAckAudio();
+    this.resetCapture();
     if (this.workletNode) {
       try {
         this.workletNode.port.onmessage = null;
@@ -476,10 +479,6 @@ export class WebVoiceEngine {
       } catch {}
       this.silentGain = null;
     }
-    if (this.worker) {
-      this.worker.dispose();
-      this.worker = null;
-    }
     if (this.audioCtx) {
       try {
         void this.audioCtx.close();
@@ -491,7 +490,6 @@ export class WebVoiceEngine {
       this.stream = null;
     }
     this.ackBuffer = null;
-    this.vadCurrentlySpeaking = false;
     this.setState("IDLE");
   }
 }

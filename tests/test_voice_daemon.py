@@ -322,6 +322,31 @@ class TestVoiceDaemonStateMachine:
         assert len(senhor_tocado) == 1
         assert daemon.estado == "OUVINDO_PEDIDO"
 
+    def test_desktop_padrao_desativa_openwakeword_e_usa_whisper_puro(self, monkeypatch):
+        monkeypatch.delenv("OPENWAKEWORD_ENABLED", raising=False)
+        senhor_tocado = []
+        comandos = []
+        daemon = VoiceDaemon(
+            tocar_senhor_fn=lambda: senhor_tocado.append(True),
+            executar_comando_fn=lambda cmd: comandos.append(cmd),
+            tocando_fn=lambda: False,
+        )
+        assert daemon._usar_oww is False
+        assert daemon._oww_detector is None
+        monkeypatch.setattr(daemon, "_transcrever_wake", lambda _a: "Frives, abra o Chrome")
+        monkeypatch.setattr(daemon, "_transcrever_cmd", lambda _a: "Frives, abra o Chrome")
+
+        for _ in range(10):
+            daemon.processar_chunk(_bloco_fala(0.0014))
+        for _ in range(4):
+            daemon.processar_chunk(_bloco_fala(0.018))
+        for _ in range(4):
+            daemon.processar_chunk(_bloco_fala(0.0014))
+
+        assert senhor_tocado == []
+        assert comandos == ["abra o chrome"]
+        assert daemon.estado == "DORMINDO"
+
 
 class TestWebCoPilotNavigation:
     """Valida resolução de links ordinais e roteamento de navegação na aba aberta."""

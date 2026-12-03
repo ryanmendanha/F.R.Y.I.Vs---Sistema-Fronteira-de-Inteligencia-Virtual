@@ -130,7 +130,9 @@ export default function App() {
   const clapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const webVoiceRef = useRef<WebVoiceEngine | null>(null);
   const voiceSocketRef = useRef<VoiceSocketClient | null>(null);
-  const [neuralVoiceReady, setNeuralVoiceReady] = useState<boolean>(false);
+  const [webClapActive, setWebClapActive] = useState<boolean>(false);
+  const webClapActiveRef = useRef<boolean>(false);
+  webClapActiveRef.current = webClapActive;
   const [micDeniedReason, setMicDeniedReason] = useState<string | null>(null);
   const fileUploadInputRef = useRef<HTMLInputElement>(null);
   const [uploadingFile, setUploadingFile] = useState<boolean>(false);
@@ -273,7 +275,7 @@ export default function App() {
     webVoiceRef.current = null;
     voiceSocketRef.current?.dispose();
     voiceSocketRef.current = null;
-    setNeuralVoiceReady(false);
+    setWebClapActive(false);
     e2eeSessionKeyRef.current = null;
     storeE2EEToken(null);
     setE2eeSessionToken(null);
@@ -815,7 +817,7 @@ export default function App() {
 
   const pararComandoAtivo = async () => {
     voiceSocketRef.current?.sendBargeIn();
-    webVoiceRef.current?.returnToSleeping();
+    webVoiceRef.current?.returnToStandby();
     try {
       if (audioRef.current) {
         audioRef.current.pause();
@@ -842,11 +844,6 @@ export default function App() {
   e2eeSessionTokenRef.current = e2eeSessionToken;
   const micMutedRef = useRef(micMuted);
   micMutedRef.current = micMuted;
-  const clapEnabledRef = useRef(clapEnabled);
-  clapEnabledRef.current = clapEnabled;
-  const [handsFreeWeb, setHandsFreeWeb] = useState<boolean>(false);
-  const handsFreeWebRef = useRef(handsFreeWeb);
-  handsFreeWebRef.current = handsFreeWeb;
 
   const stopAllLocalAudio = useCallback(() => {
     voiceSocketRef.current?.sendBargeIn();
@@ -861,89 +858,81 @@ export default function App() {
     } catch {}
   }, []);
 
-  const createWebVoiceEngine = useCallback(() => {
-    const engine = new WebVoiceEngine({
-      e2eeToken: e2eeSessionTokenRef.current,
-      clapEnabled: clapEnabledRef.current,
-      callbacks: {
-        onReady: () => {
-          setNeuralVoiceReady(true);
-          setWakeWordActive(true);
-          setMicDeniedReason(null);
-        },
-        onStateChange: (vState: WebVoiceState) => {
-          if (vState === "WAKE_ACK" || vState === "LISTENING_CMD") {
-            setAiState("listening");
-          } else if (vState === "PROCESSING") {
-            setAiState("thinking");
-            setAudioLevel(0);
-          } else if (vState === "SPEAKING") {
-            setAiState("speaking");
-          } else if (vState === "SLEEPING") {
-            setAiState((prev) => (prev === "listening" ? "idle" : prev));
-            setAudioLevel(0);
-            // Em modo Push-to-Talk (handsFreeWeb=false), libera imediatamente o microfone ao encerrar a escuta
-            if (!handsFreeWebRef.current && webVoiceRef.current === engine && engine.isRunning()) {
+  const createWebVoiceEngine = useCallback(
+    (listenWithClaps: boolean) => {
+      const engine = new WebVoiceEngine({
+        e2eeToken: e2eeSessionTokenRef.current,
+        clapEnabled: listenWithClaps,
+        callbacks: {
+          onReady: () => {
+            setMicDeniedReason(null);
+          },
+          onStateChange: (vState: WebVoiceState) => {
+            if (vState === "WAKE_ACK" || vState === "LISTENING_CMD") {
+              setAiState("listening");
+            } else if (vState === "PROCESSING") {
+              setAiState("thinking");
+              setAudioLevel(0);
+            } else if (vState === "SPEAKING") {
+              setAiState("speaking");
+            } else if (vState === "STANDBY_CLAP") {
+              setAiState((prev) => (prev === "listening" ? "idle" : prev));
+              setAudioLevel(0);
+              // Em Push-to-Talk (sem Palmas ativo), libera o microfone ao encerrar
+              if (!webClapActiveRef.current && webVoiceRef.current === engine && engine.isRunning()) {
+                engine.stop();
+                webVoiceRef.current = null;
+              }
+            }
+          },
+          onWake: (source) => {
+            if (source === "double_clap") {
+              setClapFlash(true);
+              if (clapTimerRef.current) clearTimeout(clapTimerRef.current);
+              clapTimerRef.current = setTimeout(() => setClapFlash(false), 1800);
+            }
+          },
+          onUtteranceReady: (wavBytes) => {
+            // Sem modo Palmas ligado: fecha imediatamente o microfone após enviar o comando
+            if (!webClapActiveRef.current && webVoiceRef.current === engine) {
               engine.stop();
               webVoiceRef.current = null;
-              setNeuralVoiceReady(false);
-              setWakeWordActive(false);
             }
-          }
-        },
-        onWake: (source) => {
-          if (source === "double_clap" || source === "wake_word") {
-            setClapFlash(true);
-            if (clapTimerRef.current) clearTimeout(clapTimerRef.current);
-            clapTimerRef.current = setTimeout(() => setClapFlash(false), 1800);
-          }
-        },
-        onUtteranceReady: (wavBytes) => {
-          // Em modo Push-to-Talk (handsFreeWeb=false), fecha o microfone assim que o comando termina
-          if (!handsFreeWebRef.current && webVoiceRef.current === engine) {
-            engine.stop();
-            webVoiceRef.current = null;
-            setNeuralVoiceReady(false);
-            setWakeWordActive(false);
-          }
-          const sock = voiceSocketRef.current;
-          if (!sock) {
-            engine.returnToSleeping();
-            setAiState("idle");
-            return;
-          }
-          void sock
-            .sendUtterance(wavBytes, {
-              profile: modelProfileRef.current,
-              provider: engineProviderRef.current,
-              sessionKey: e2eeSessionKeyRef.current,
-              sessionToken: e2eeSessionTokenRef.current,
-              muteOutput: micMutedRef.current,
-            })
-            .catch(() => {
-              engine.returnToSleeping();
+            const sock = voiceSocketRef.current;
+            if (!sock) {
+              engine.returnToStandby();
               setAiState("idle");
-            });
+              return;
+            }
+            void sock
+              .sendUtterance(wavBytes, {
+                profile: modelProfileRef.current,
+                provider: engineProviderRef.current,
+                sessionKey: e2eeSessionKeyRef.current,
+                sessionToken: e2eeSessionTokenRef.current,
+                muteOutput: micMutedRef.current,
+              })
+              .catch(() => {
+                engine.returnToStandby();
+                setAiState("idle");
+              });
+          },
+          onLevel: (lvl) => {
+            setAudioLevel(lvl);
+          },
+          onPermissionDenied: (reason) => {
+            setMicDeniedReason(reason);
+            setWebClapActive(false);
+          },
+          onError: () => {
+            setWebClapActive(false);
+          },
         },
-        onBargeIn: () => {
-          stopAllLocalAudio();
-        },
-        onLevel: (lvl) => {
-          setAudioLevel(lvl);
-        },
-        onPermissionDenied: (reason) => {
-          setMicDeniedReason(reason);
-          setNeuralVoiceReady(false);
-          setWakeWordActive(false);
-        },
-        onError: () => {
-          setNeuralVoiceReady(false);
-          setWakeWordActive(false);
-        },
-      },
-    });
-    return engine;
-  }, [stopAllLocalAudio]);
+      });
+      return engine;
+    },
+    [],
+  );
 
   const handleVoice = async () => {
     if (e2eeRequired && !e2eeUnlocked) return;
@@ -959,7 +948,13 @@ export default function App() {
         if (webVoiceRef.current?.isRunning()) {
           webVoiceRef.current.triggerManualListen();
         } else {
-          setAiState("idle");
+          const engine = createWebVoiceEngine(webClapActiveRef.current);
+          webVoiceRef.current = engine;
+          const ok = await engine.start(true);
+          if (!ok) {
+            webVoiceRef.current = null;
+            setAiState("idle");
+          }
         }
         return;
       }
@@ -967,19 +962,17 @@ export default function App() {
         webVoiceRef.current.triggerManualListen();
         return;
       }
-      // Fallback: tenta iniciar WebVoiceEngine sob gesto explícito do usuário
-      const engine = createWebVoiceEngine();
+      // Push-to-Talk único: abre microfone só para este comando e fecha ao enviar
+      const engine = createWebVoiceEngine(webClapActiveRef.current);
       webVoiceRef.current = engine;
-      const ok = await engine.start();
-      if (ok) {
-        engine.triggerManualListen();
-      } else {
+      const ok = await engine.start(true);
+      if (!ok) {
         webVoiceRef.current = null;
         setMessages((prev) => [
           ...prev,
           {
             role: "assistant",
-            text: "Permita o acesso ao microfone no navegador para ativar a escuta neural da F.R.Y.I.Vs, senhor.",
+            text: "Permita o acesso ao microfone no navegador para falar com a F.R.Y.I.Vs, senhor.",
             time: new Date().toLocaleTimeString(),
           },
         ]);
@@ -1050,7 +1043,7 @@ export default function App() {
         setAudioLevel(0);
         webVoiceRef.current?.setSpeaking(false);
         if (webVoiceRef.current?.getState() !== "LISTENING_CMD") {
-          webVoiceRef.current?.returnToSleeping();
+          webVoiceRef.current?.returnToStandby();
         }
       },
     });
@@ -1068,33 +1061,38 @@ export default function App() {
     };
   }, [isWebMode, e2eeChecking, e2eeRequired, e2eeUnlocked, e2eeSessionToken, forceLocalLock]);
 
-  // Motor neural de voz local (ONNX/WASM): só mantém microfone aberto se o usuário ativar "Escuta Contínua" (handsFreeWeb)
+  // Modo Palmas exclusivo na Web (zero ONNX): microfone só abre quando o usuário ligar o botão Palmas
   useEffect(() => {
-    const canListen =
+    const canListenClap =
       isWebMode &&
-      handsFreeWeb &&
+      webClapActive &&
       !e2eeChecking &&
       (!e2eeRequired || e2eeUnlocked) &&
       !micMuted;
-    if (!canListen) {
-      webVoiceRef.current?.stop();
-      webVoiceRef.current = null;
-      setNeuralVoiceReady(false);
-      if (isWebMode) setWakeWordActive(false);
+    if (!canListenClap) {
+      if (isWebMode && webVoiceRef.current && webVoiceRef.current.getState() !== "LISTENING_CMD") {
+        webVoiceRef.current.stop();
+        webVoiceRef.current = null;
+      }
+      return;
+    }
+
+    if (webVoiceRef.current?.isRunning()) {
+      webVoiceRef.current.setClapEnabled(true);
       return;
     }
 
     let cancelled = false;
-    const engine = createWebVoiceEngine();
+    const engine = createWebVoiceEngine(true);
     webVoiceRef.current = engine;
-    void engine.start().then((ok) => {
+    void engine.start(false).then((ok) => {
       if (cancelled) {
         engine.stop();
         return;
       }
       if (!ok && webVoiceRef.current === engine) {
         webVoiceRef.current = null;
-        setHandsFreeWeb(false);
+        setWebClapActive(false);
       }
     });
 
@@ -1104,13 +1102,8 @@ export default function App() {
       if (webVoiceRef.current === engine) {
         webVoiceRef.current = null;
       }
-      setNeuralVoiceReady(false);
     };
-  }, [isWebMode, handsFreeWeb, e2eeChecking, e2eeRequired, e2eeUnlocked, micMuted, createWebVoiceEngine]);
-
-  useEffect(() => {
-    webVoiceRef.current?.setClapEnabled(clapEnabled);
-  }, [clapEnabled]);
+  }, [isWebMode, webClapActive, e2eeChecking, e2eeRequired, e2eeUnlocked, micMuted, createWebVoiceEngine]);
 
   useEffect(() => {
     voiceSocketRef.current?.setMuted(micMuted);
@@ -1200,6 +1193,10 @@ export default function App() {
 
   const toggleClapWake = async () => {
     if (e2eeRequired && !e2eeUnlocked) return;
+    if (isWebMode) {
+      setWebClapActive((v) => !v);
+      return;
+    }
     const nextVal = !clapEnabled;
     setClapEnabled(nextVal);
     try {
@@ -1519,40 +1516,23 @@ export default function App() {
               )}
             </button>
 
-            {isWebMode && (
-              <button
-                type="button"
-                onClick={() => setHandsFreeWeb((v) => !v)}
-                disabled={micMuted}
-                title={
-                  handsFreeWeb
-                    ? 'Escuta contínua "FRYIVS" ligada (clique para desligar o microfone)'
-                    : 'Ativar escuta contínua por nome ("FRYIVS") e 2 palmas'
-                }
-                aria-label="Alternar escuta contínua por nome FRYIVS"
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer border disabled:opacity-40 ${
-                  handsFreeWeb
-                    ? "bg-cyan-500/20 border-cyan-400/50 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.3)]"
-                    : "bg-white/[0.04] border-white/10 text-slate-500 hover:text-cyan-300 hover:border-cyan-400/35"
-                }`}
-              >
-                <Icons8Icon name="radio" className="w-[18px] h-[18px]" />
-              </button>
-            )}
-
             <button
               type="button"
               onClick={toggleClapWake}
               title={
-                clapEnabled
-                  ? "Ativação por 2 palmas ativa (clique para desativar)"
-                  : "Ativar despertar por 2 palmas (Clap on Jarvis)"
+                isWebMode
+                  ? webClapActive
+                    ? "Modo Palmas ativo no navegador (clique para desligar microfone)"
+                    : "Ativar despertar por 2 palmas no navegador (sem ficar ouvindo fala)"
+                  : clapEnabled
+                    ? "Ativação por 2 palmas ativa (clique para desativar)"
+                    : "Ativar despertar por 2 palmas (Clap on Jarvis)"
               }
               aria-label="Alternar ativação por duas palmas"
               className={`w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer border ${
                 clapFlash
                   ? "bg-emerald-400 border-emerald-200 text-slate-950 scale-110 shadow-[0_0_22px_rgba(52,211,153,0.75)]"
-                  : clapEnabled
+                  : (isWebMode ? webClapActive : clapEnabled)
                     ? "bg-emerald-500/16 border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/26"
                     : "bg-white/[0.04] border-white/10 text-slate-500 hover:text-slate-300"
               }`}
@@ -1586,7 +1566,13 @@ export default function App() {
             }`}
           >
             <Icons8Icon
-              name={!isWebMode && !wsConnected ? "alert-triangle" : clapFlash ? "applause" : "radio"}
+              name={
+                !isWebMode && !wsConnected
+                  ? "alert-triangle"
+                  : clapFlash || (isWebMode && webClapActive)
+                    ? "applause"
+                    : "radio"
+              }
               size={12}
               className={
                 !isWebMode && !wsConnected
@@ -1595,7 +1581,7 @@ export default function App() {
                     ? "text-emerald-300 animate-bounce"
                     : micMuted
                       ? "text-red-400"
-                      : wakeWordActive
+                      : (isWebMode ? webClapActive : wakeWordActive)
                         ? "text-emerald-400 animate-pulse"
                         : "text-slate-500"
               }
@@ -1604,19 +1590,17 @@ export default function App() {
               {!isWebMode && !wsConnected
                 ? "Servidor local desconectado · inicie iniciar_fryivs.bat"
                 : clapFlash
-                  ? "Ativação detectada · ouvindo senhor!"
+                  ? "2 palmas detectadas · ouvindo senhor!"
                   : micMuted
                     ? "Voz silenciada"
                     : isWebMode
-                      ? !handsFreeWeb
-                        ? "Microfone desligado · clique no mic para falar ou ative o rádio para chamar \"FRYIVS\""
+                      ? aiState === "listening"
+                        ? "Ouvindo pedido · clique no mic para enviar"
                         : micDeniedReason
-                          ? "Microfone bloqueado · clique no mic para ativar"
-                          : neuralVoiceReady
-                            ? clapEnabled
-                              ? 'Escuta ativa · diga "FRYIVS" ou bata 2 palmas'
-                              : 'Escuta ativa · diga "FRYIVS"'
-                            : "Carregando detecção \"FRYIVS\" (ONNX)..."
+                          ? "Microfone bloqueado · clique no mic para permitir"
+                          : webClapActive
+                            ? "Modo Palmas ativo · bata 2 palmas ou clique no mic"
+                            : "Microfone desligado · clique no mic ou ative 2 palmas"
                       : wakeWordActive
                         ? clapEnabled
                           ? 'Escuta ativa · diga "FRYIVS" ou bata 2 palmas'

@@ -286,9 +286,9 @@ def transcrever(
             no_speech = getattr(s, "no_speech_prob", None)
             avg_logprob = getattr(s, "avg_logprob", None)
             comp_ratio = getattr(s, "compression_ratio", None)
-            if isinstance(no_speech, (int, float)) and no_speech > 0.45:
+            if isinstance(no_speech, (int, float)) and no_speech > 0.62:
                 continue
-            if isinstance(avg_logprob, (int, float)) and avg_logprob < -1.10:
+            if isinstance(avg_logprob, (int, float)) and avg_logprob < -1.25:
                 continue
             if isinstance(comp_ratio, (int, float)) and comp_ratio > 2.4:
                 continue

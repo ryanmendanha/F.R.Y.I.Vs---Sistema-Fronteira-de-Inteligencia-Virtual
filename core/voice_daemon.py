@@ -95,7 +95,10 @@ class VoiceDaemon:
         self._esta_processando = processando_fn or _mute_state.is_processing
 
         if usar_openwakeword is None:
-            usar_openwakeword = transcrever_wake_fn is None or oww_detector is not None
+            oww_env = os.getenv("OPENWAKEWORD_ENABLED", "false").strip().lower()
+            usar_openwakeword = (oww_detector is not None) or (
+                transcrever_wake_fn is None and oww_env in ("1", "true", "yes", "on")
+            )
         self._usar_oww: bool = bool(usar_openwakeword)
         self._oww_detector: OpenWakeWordDetector | None = (
             oww_detector if oww_detector is not None else (obter_detector_openwakeword() if self._usar_oww else None)
@@ -786,11 +789,26 @@ def stream_aberto() -> bool:
 
 def status() -> dict[str, Any]:
     from core.e2ee_auth import is_session_unlocked
-    oww_info = (
-        _daemon_instance._oww_detector.status()
-        if (_daemon_instance is not None and _daemon_instance._oww_detector is not None)
-        else obter_detector_openwakeword().status()
-    )
+    if _daemon_instance is not None:
+        if _daemon_instance._usar_oww and _daemon_instance._oww_detector is not None:
+            oww_info = _daemon_instance._oww_detector.status()
+        else:
+            oww_info = {
+                "engine": "Whisper + Clap (openWakeWord desativado)",
+                "enabled": False,
+                "available": False,
+            }
+    else:
+        oww_enabled = os.getenv("OPENWAKEWORD_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+        oww_info = (
+            obter_detector_openwakeword().status()
+            if oww_enabled
+            else {
+                "engine": "Whisper + Clap (openWakeWord desativado)",
+                "enabled": False,
+                "available": False,
+            }
+        )
     return {
         "active": ativo(),
         "stream_open": stream_aberto(),

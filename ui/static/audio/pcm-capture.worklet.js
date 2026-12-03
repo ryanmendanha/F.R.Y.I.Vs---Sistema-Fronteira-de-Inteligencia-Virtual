@@ -1,9 +1,9 @@
 /**
- * AudioWorkletProcessor para F.R.Y.I.Vs:
+ * AudioWorkletProcessor leve para F.R.Y.I.Vs Web/Cloud Mode (Zero ONNX/WASM):
  * - Downsample contínuo do sampleRate do navegador (44.1/48 kHz) para 16 kHz mono Float32.
- * - Acumula frames exatos de 512 amostras (32 ms) e transfere via ArrayBuffer (zero-copy).
  * - Detector impulsivo contínuo de 2 palmas (0.14s - 0.80s) rodando na thread de áudio,
  *   imune a throttling de abas em segundo plano.
+ * - Transfere frames PCM de 512 amostras (32 ms) para a aba somente durante `capturing=true`.
  */
 
 const TARGET_SAMPLE_RATE = 16000;
@@ -19,7 +19,8 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
     this.frameBuf = new Float32Array(FRAME_SIZE);
     this.frameOffset = 0;
 
-    // Estado do detector impulsivo de 2 palmas (relógio por amostra @ 16 kHz)
+    // Estado do modo de captura e do detector impulsivo de 2 palmas (relógio por amostra @ 16 kHz)
+    this.capturing = false;
     this.clapEnabled = true;
     this.clapSuppressed = false;
     this.totalSamples16k = 0;
@@ -33,6 +34,9 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
       const msg = ev.data;
       if (!msg || typeof msg !== "object") return;
       if (msg.type === "config") {
+        if (typeof msg.capturing === "boolean") {
+          this.capturing = msg.capturing;
+        }
         if (typeof msg.clapEnabled === "boolean") {
           this.clapEnabled = msg.clapEnabled;
           if (!this.clapEnabled) this.clapTimes = [];
@@ -84,7 +88,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
     const crest = peak / rms;
     const hfRatio = sumSq > 1e-9 ? hpSumSq / (sumSq * 2.0) : 0;
 
-    if (peak < 0.28 || crest < 3.5 || hfRatio < 0.28) {
+    if (peak < 0.24 || crest < 3.4 || hfRatio < 0.25) {
       if (this.clapTimes.length > 0 && nowSec - this.clapTimes[this.clapTimes.length - 1] > 0.85) {
         this.clapTimes = [];
       }
@@ -116,9 +120,13 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
 
     this._analyzeClap(out);
 
-    this.frameBuf = new Float32Array(FRAME_SIZE);
-    this.frameOffset = 0;
-    this.port.postMessage({ type: "pcm", frame: out, rms }, [out.buffer]);
+    if (this.capturing) {
+      this.frameBuf = new Float32Array(FRAME_SIZE);
+      this.frameOffset = 0;
+      this.port.postMessage({ type: "pcm", frame: out, rms }, [out.buffer]);
+    } else {
+      this.frameOffset = 0;
+    }
   }
 
   process(inputs) {
