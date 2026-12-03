@@ -483,6 +483,79 @@ def dividir_em_sentencas_fala(
     return sentencas
 
 
+async def sintetizar_sentenca_bytes_async(texto: str) -> bytes:
+    """
+    Sintetiza uma sentença em áudio MP3 diretamente em memória via Microsoft Edge Neural TTS
+    (zero I/O de disco), reutilizando `humanizar_texto_para_fala` e a voz/prosódia do `.env`.
+    """
+    if not texto or not texto.strip():
+        return b""
+
+    texto_limpo = humanizar_texto_para_fala(texto)
+    if not texto_limpo:
+        return b""
+
+    try:
+        import edge_tts
+    except ImportError:
+        print("[TTS] edge-tts nao instalado. Execute: pip install edge-tts")
+        return b""
+
+    voice, voice_en, rate, pitch, volume = _obter_parametros_edge()
+
+    async def _stream_chunk(chunk_text: str, chunk_voice: str) -> bytes:
+        if not chunk_text or not chunk_text.strip():
+            return b""
+        communicate = edge_tts.Communicate(
+            chunk_text.strip(),
+            chunk_voice,
+            rate=rate,
+            pitch=pitch,
+            volume=volume,
+        )
+        buf = bytearray()
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                buf.extend(chunk["data"])
+        return bytes(buf)
+
+    try:
+        match = None if voice == voice_en else _ENGLISH_PHRASE_REGEX.search(texto_limpo)
+        if not match:
+            return await _stream_chunk(texto_limpo, voice)
+
+        prefix = texto_limpo[: match.start()].strip()
+        english_text = match.group(1).strip()
+        suffix = texto_limpo[match.end() :].strip()
+
+        tasks = []
+        if prefix:
+            tasks.append(_stream_chunk(prefix, voice))
+        tasks.append(_stream_chunk(english_text, voice_en))
+        if suffix:
+            tasks.append(_stream_chunk(suffix, voice))
+
+        parts = await asyncio.gather(*tasks)
+        return b"".join(parts)
+    except Exception as exc:
+        print(f"[TTS] Erro em sintetizar_sentenca_bytes_async: {exc}")
+        return b""
+
+
+def sintetizar_sentenca_bytes(texto: str) -> bytes:
+    """Versão síncrona de `sintetizar_sentenca_bytes_async` (síntese MP3 100% em memória)."""
+    if not texto or not texto.strip():
+        return b""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(sintetizar_sentenca_bytes_async(texto))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(asyncio.run, sintetizar_sentenca_bytes_async(texto))
+        return future.result(timeout=30)
+
+
 def falar(
     texto: str,
     output_path: Optional[str] = "resposta.mp3",

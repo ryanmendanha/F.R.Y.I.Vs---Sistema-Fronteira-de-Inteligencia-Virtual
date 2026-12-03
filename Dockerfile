@@ -38,6 +38,8 @@ COPY data/respostas_cache.json ./data/respostas_cache.json
 COPY oragnizacoes_ideias/base_conhecimento ./oragnizacoes_ideias/base_conhecimento
 COPY ui/index.html ./ui/index.html
 COPY ui/static ./ui/static
+COPY models/openwakeword/*.onnx ./ui/static/models/
+COPY --from=ui-builder /build/ui/react-app/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs /build/ui/react-app/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm ./ui/static/ort/
 COPY --from=ui-builder /build/ui/static/react ./ui/static/react
 COPY icons8.json server.py ./
 

@@ -5,6 +5,7 @@ import path from "path";
 
 // https://vite.dev/config/
 export default defineConfig({
+  base: "./",
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -15,6 +16,7 @@ export default defineConfig({
     // Compila como library/island montada num elemento do DOM existente
     outDir: "../static/react",
     emptyOutDir: true,
+    copyPublicDir: false,
     rollupOptions: {
       input: path.resolve(__dirname, "src/main.tsx"),
       output: {
@@ -24,11 +26,15 @@ export default defineConfig({
       },
     },
   },
+  worker: {
+    format: "es",
+  },
   // Dev server proxy para o backend FastAPI
   server: {
     port: 5173,
     proxy: {
       "/api": "http://127.0.0.1:8000",
+      "/static": "http://127.0.0.1:8000",
       "/ws": { target: "ws://127.0.0.1:8000", ws: true },
     },
   },

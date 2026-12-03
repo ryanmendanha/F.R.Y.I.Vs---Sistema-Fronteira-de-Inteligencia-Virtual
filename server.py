@@ -47,6 +47,7 @@ os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 os.environ["ANONYMIZED_TELEMETRY"] = "False"
 
 import asyncio
+import base64
 import hmac
 from typing import Any
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -99,7 +100,7 @@ from core.runtime_mode import (
 )
 from core.skill_router import get_skill_router
 from core.stt import gravar_audio, transcrever
-from core.tts import falar
+from core.tts import dividir_em_sentencas_fala, falar, sintetizar_sentenca_bytes_async
 from core.vector_db import get_or_create_collection
 from core.knowledge_base import (
     buscar_conhecimento,
@@ -276,6 +277,20 @@ class ConnectionManager:
 
 
 manager = ConnectionManager()
+_voice_ws_connections: set[WebSocket] = set()
+
+
+async def _close_all_voice_ws_locked() -> None:
+    for ws in list(_voice_ws_connections):
+        try:
+            await ws.send_json({"type": "e2ee_locked", "unlocked": False})
+        except Exception:
+            pass
+        try:
+            await ws.close(code=4423, reason="F.R.Y.I.Vs bloqueada (E2EE)")
+        except Exception:
+            pass
+        _voice_ws_connections.discard(ws)
 
 
 def _broadcast_agent_event(message: dict[str, Any]) -> None:
@@ -302,6 +317,7 @@ def _on_e2ee_lock() -> None:
         loop = _server_loop
         if loop is not None and loop.is_running():
             asyncio.run_coroutine_threadsafe(manager.close_all_locked(), loop)
+            asyncio.run_coroutine_threadsafe(_close_all_voice_ws_locked(), loop)
     except Exception:
         pass
 
@@ -717,6 +733,37 @@ def get_last_audio(
             }
         )
     raise HTTPException(status_code=404, detail="Nenhum áudio disponível.")
+
+
+@app.get("/api/audio/senhor")
+def get_senhor_ack_audio(
+    _e2ee: E2EESessionRecord | None = Depends(require_e2ee_session),
+) -> Any:
+    """Serve o áudio de confirmação 'Senhor?' (gera sob demanda no cache se ausente)."""
+    cache_dir = get_audio_cache_dir()
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    target_path = cache_dir / "senhor_ack.mp3"
+
+    if not target_path.exists() or target_path.stat().st_size == 0:
+        local_fallback = os.path.join(os.path.dirname(__file__), "audio_cache", "senhor_ack.mp3")
+        if os.path.exists(local_fallback) and os.path.getsize(local_fallback) > 0:
+            target_path_str = local_fallback
+        else:
+            falar("Senhor?", output_path=str(target_path))
+            target_path_str = str(target_path)
+    else:
+        target_path_str = str(target_path)
+
+    if os.path.exists(target_path_str) and os.path.getsize(target_path_str) > 0:
+        return FileResponse(
+            target_path_str,
+            media_type="audio/mpeg",
+            headers={
+                "Cache-Control": "private, max-age=86400",
+                "Accept-Ranges": "bytes",
+            },
+        )
+    raise HTTPException(status_code=503, detail="Áudio 'Senhor?' indisponível no momento.")
 
 
 @app.get("/api/audio/{request_id}")
@@ -1143,6 +1190,238 @@ async def websocket_endpoint(
         manager.disconnect(websocket)
     except Exception:
         manager.disconnect(websocket)
+
+
+_VOICE_MAX_AUDIO_BYTES = 15 * 1024 * 1024
+
+
+@app.websocket("/ws/voice")
+async def websocket_voice_endpoint(
+    websocket: WebSocket,
+    token: str = Query(default=""),
+    e2ee_token: str = Query(default=""),
+) -> None:
+    """Canal WebSocket full-duplex para voz em nuvem (STT + Pipeline + TTS streaming + barge-in)."""
+    if _API_TOKEN:
+        if not hmac.compare_digest(token.encode("utf-8"), _API_TOKEN.encode("utf-8")):
+            await websocket.close(code=4401)
+            return
+
+    ws_e2ee = extract_e2ee_token(
+        websocket.headers.get("x-e2ee-session", ""),
+        websocket.headers.get("authorization", ""),
+        e2ee_token,
+    )
+    session = validate_session_token(ws_e2ee) if ws_e2ee else None
+    if is_e2ee_required():
+        if not is_session_unlocked() or session is None:
+            await websocket.close(code=4423, reason="F.R.Y.I.Vs bloqueada (E2EE)")
+            return
+
+    await websocket.accept()
+    _voice_ws_connections.add(websocket)
+    send_lock = asyncio.Lock()
+    active_task: asyncio.Task[None] | None = None
+    active_cancel: asyncio.Event | None = None
+
+    async def _send_json(payload: dict[str, Any]) -> None:
+        async with send_lock:
+            await websocket.send_json(payload)
+
+    def _wrap_payload(
+        msg_type: str,
+        payload: dict[str, Any],
+        use_e2ee: bool,
+        sess: E2EESessionRecord | None,
+    ) -> dict[str, Any]:
+        if use_e2ee and sess is not None:
+            return {
+                "type": msg_type,
+                "encrypted": True,
+                "e2ee": encrypt_chat_envelope(sess, payload),
+            }
+        return {"type": msg_type, **payload}
+
+    async def _process_utterance(
+        utterance: dict[str, Any],
+        use_e2ee: bool,
+        sess: E2EESessionRecord | None,
+        cancel_event: asyncio.Event,
+    ) -> None:
+        try:
+            audio_b64 = str(utterance.get("audio_b64") or "")
+            mime_type = str(utterance.get("mime_type") or "audio/wav")
+            profile = str(utterance.get("profile") or DEFAULT_PROFILE)
+            provider = utterance.get("provider")
+
+            if not audio_b64:
+                await _send_json({"type": "turn_done", "cancelled": False, "empty": True})
+                return
+
+            try:
+                raw_bytes = base64.b64decode(audio_b64, validate=False)
+            except Exception:
+                await _send_json({"type": "error", "detail": "audio_b64 inválido."})
+                await _send_json({"type": "turn_done", "cancelled": False, "empty": True})
+                return
+
+            if not raw_bytes:
+                await _send_json({"type": "turn_done", "cancelled": False, "empty": True})
+                return
+
+            if len(raw_bytes) > _VOICE_MAX_AUDIO_BYTES:
+                await _send_json({"type": "error", "detail": "Áudio excede o limite de 15 MB."})
+                await _send_json({"type": "turn_done", "cancelled": False, "empty": True})
+                return
+
+            loop = asyncio.get_running_loop()
+            texto = await loop.run_in_executor(
+                None, lambda: transcribe_audio_gemini(raw_bytes, mime_type=mime_type)
+            )
+            texto = (texto or "").strip()
+
+            if cancel_event.is_set():
+                await _send_json({"type": "turn_done", "cancelled": True})
+                return
+
+            if not texto:
+                await _send_json({"type": "turn_done", "cancelled": False, "empty": True})
+                return
+
+            await _send_json(_wrap_payload("transcription", {"text": texto}, use_e2ee, sess))
+
+            if cancel_event.is_set():
+                await _send_json({"type": "turn_done", "cancelled": True})
+                return
+
+            from core.assistant_pipeline import processar_comando
+
+            res = await processar_comando(
+                texto=texto,
+                origem="chat",
+                profile=profile,
+                provider=provider,
+                use_memory=True,
+                generate_speech=False,
+                tocar_local=False,
+                broadcast_fn=manager.broadcast,
+                buscar_contexto_fn=buscar_contexto,
+                buscar_conhecimento_fn=buscar_conhecimento,
+                ask_fryvis_fn=ask_fryvis,
+                salvar_memoria_fn=salvar_memoria,
+                falar_fn=falar,
+            )
+
+            if cancel_event.is_set() or res.get("cancelled"):
+                cancel_event.set()
+                await _send_json({"type": "turn_done", "cancelled": True})
+                return
+
+            resposta = str(res.get("response") or "")
+            tools_executed = list(res.get("tools_executed") or [])
+            await _send_json(
+                _wrap_payload(
+                    "chat_response",
+                    {"response": resposta, "tools_executed": tools_executed},
+                    use_e2ee,
+                    sess,
+                )
+            )
+
+            if not cancel_event.is_set() and resposta.strip():
+                sentencas = dividir_em_sentencas_fala(resposta)
+                total = len(sentencas)
+                for idx, sent in enumerate(sentencas):
+                    if cancel_event.is_set():
+                        break
+                    audio_bytes = await sintetizar_sentenca_bytes_async(sent)
+                    if cancel_event.is_set():
+                        break
+                    if not audio_bytes:
+                        continue
+                    chunk_b64 = base64.b64encode(audio_bytes).decode("ascii")
+                    await _send_json(
+                        _wrap_payload(
+                            "audio_chunk",
+                            {
+                                "index": idx,
+                                "total": total,
+                                "mime_type": "audio/mpeg",
+                                "audio_b64": chunk_b64,
+                            },
+                            use_e2ee,
+                            sess,
+                        )
+                    )
+
+            await _send_json({"type": "turn_done", "cancelled": cancel_event.is_set()})
+        except asyncio.CancelledError:
+            try:
+                await _send_json({"type": "turn_done", "cancelled": True})
+            except Exception:
+                pass
+        except Exception as exc:
+            try:
+                await _send_json({"type": "error", "detail": str(exc)})
+                await _send_json({"type": "turn_done", "cancelled": cancel_event.is_set()})
+            except Exception:
+                pass
+
+    try:
+        await _send_json({"type": "ready", "mode": get_runtime_mode()})
+        while True:
+            data = await websocket.receive_json()
+            current_session = validate_session_token(ws_e2ee) if ws_e2ee else None
+            if is_e2ee_required():
+                if not is_session_unlocked() or current_session is None:
+                    await websocket.close(code=4423, reason="F.R.Y.I.Vs bloqueada (E2EE)")
+                    return
+
+            event_type = data.get("type")
+            if event_type == "ping":
+                await _send_json({"type": "pong"})
+            elif event_type == "barge_in":
+                if active_cancel is not None:
+                    active_cancel.set()
+                from core.command_queue import get_queue
+                get_queue().cancel()
+                await _send_json({"type": "barge_in_ack"})
+            elif event_type == "audio_utterance":
+                if active_cancel is not None:
+                    active_cancel.set()
+                e2ee_env = data.get("e2ee")
+                use_e2ee = isinstance(e2ee_env, dict)
+                if use_e2ee:
+                    if current_session is None:
+                        await websocket.close(code=4423, reason="Sessão E2EE inválida")
+                        return
+                    try:
+                        utterance = decrypt_chat_envelope(
+                            current_session,
+                            str(e2ee_env.get("iv_b64", "")),
+                            str(e2ee_env.get("ciphertext_b64", "")),
+                        )
+                    except HTTPException as exc:
+                        await _send_json({"type": "error", "detail": exc.detail})
+                        await _send_json({"type": "turn_done", "cancelled": False, "empty": True})
+                        continue
+                else:
+                    utterance = data
+
+                active_cancel = asyncio.Event()
+                active_task = asyncio.create_task(
+                    _process_utterance(utterance, use_e2ee, current_session, active_cancel)
+                )
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        if active_cancel is not None:
+            active_cancel.set()
+        if active_task is not None and not active_task.done():
+            active_task.cancel()
+        _voice_ws_connections.discard(websocket)
 
 
 if __name__ == "__main__":
