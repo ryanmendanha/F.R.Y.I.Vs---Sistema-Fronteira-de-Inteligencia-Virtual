@@ -1,5 +1,61 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: dark;
+  --surface-canvas: #02040a;
+  --surface-panel: #080c16;
+  --surface-raised: #0f1626;
+  --surface-elevated: #161f36;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --text-primary: #e8edf5;
+  --text-secondary: #94a3b8;
+  --accent-lotus: #b86bff;
+  --accent-cyan: #22d3ee;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+}
+
+/* Scrollbar dark minimalista (elimina barra branca nativa do Windows) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.24) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(184, 107, 255, 0.45);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Anel de foco acessível WCAG 2.2 */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid rgba(184, 107, 255, 0.78);
+  outline-offset: 2px;
+}
+
 /* Reset mínimo para o React island - não afeta o CSS global da F.R.Y.I.Vs */
 #fryvis-react-root {
   position: fixed;

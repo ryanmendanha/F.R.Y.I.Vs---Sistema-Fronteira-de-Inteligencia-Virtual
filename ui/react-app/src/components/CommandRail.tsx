@@ -115,7 +115,7 @@ export const CommandRail: React.FC<CommandRailProps> = ({
   return (
     <aside
       aria-label="Barra de comando principal"
-      className="h-full w-[62px] shrink-0 z-30 flex flex-col items-center justify-between py-3.5 bg-[#040914]/92 border-r border-white/10 backdrop-blur-2xl select-none"
+      className="h-full w-16 shrink-0 z-30 flex flex-col items-center justify-between py-4 bg-[#080c16]/94 border-r border-white/10 backdrop-blur-2xl select-none"
     >
       {/* Topo: Identidade F.R.Y.I.Vs */}
       <div className="flex flex-col items-center gap-3">
@@ -226,12 +226,13 @@ export const CommandRail: React.FC<CommandRailProps> = ({
                   ? "Orbital HUD"
                   : "Neural Fibonacci"
             }`}
-            className={`${railBtnBase} bg-white/[0.03] border-white/8 text-slate-400 hover:text-white hover:border-white/25 hover:bg-white/8`}
+            className={`${railBtnBase} ${
+              orbModel === "lotus-3d"
+                ? "bg-violet-500/15 border-violet-400/40 text-violet-200 hover:bg-violet-500/24"
+                : "bg-white/[0.03] border-white/8 text-slate-400 hover:text-white hover:border-white/25 hover:bg-white/8"
+            }`}
           >
             <Icons8Icon name="orbit" className="w-[19px] h-[19px]" />
-            <span className="absolute -bottom-1 px-1 rounded bg-[#091224] border border-white/15 text-[7px] font-mono text-cyan-300 uppercase">
-              {orbModel === "lotus-3d" ? "LOT" : orbModel === "orbital-hud" ? "HUD" : "FIB"}
-            </span>
           </button>
 
           {/* 5. Controles de Sistema & Diagnóstico */}
@@ -252,7 +253,34 @@ export const CommandRail: React.FC<CommandRailProps> = ({
             </button>
 
             {toolsMenuOpen && (
-              <div className="absolute left-14 top-0 w-64 rounded-2xl bg-[#060d1d]/97 border border-white/12 shadow-2xl backdrop-blur-3xl p-3.5 space-y-3 z-50">
+              <div className="absolute left-14 top-0 w-64 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-[#10182b]/98 border border-white/14 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-3xl p-4 space-y-3.5 z-50">
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-mono uppercase tracking-widest text-violet-300 font-semibold">
+                    Geometria Visual
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5 font-mono text-[10px]">
+                    {(
+                      [
+                        { id: "lotus-3d", label: "Lótus" },
+                        { id: "orbital-hud", label: "HUD" },
+                        { id: "neural-fibonacci", label: "Neural" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onOrbModelChange(opt.id)}
+                        className={`px-2 py-1.5 rounded-lg border transition-all cursor-pointer ${
+                          orbModel === opt.id
+                            ? "bg-violet-500/22 border-violet-400/55 text-violet-100 font-semibold"
+                            : "bg-white/[0.03] border-white/8 text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 {!isWebMode && (
                   <div>
                     <p className="text-[10px] font-mono uppercase tracking-widest text-cyan-300 font-semibold mb-2">

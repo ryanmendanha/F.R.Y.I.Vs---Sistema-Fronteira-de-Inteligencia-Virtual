@@ -123,7 +123,18 @@ export default function App() {
   const [wsConnected, setWsConnected] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
   const [isFullScreenOrb, setIsFullScreenOrb] = useState(false);
-  const [chatOpen, setChatOpen] = useState(true);
+  const [chatOpen, setChatOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem("fryvis_chat_open");
+      if (saved === "true" || saved === "false") return saved === "true";
+    } catch {}
+    return typeof window !== "undefined" ? window.innerWidth >= 1024 : true;
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("fryvis_chat_open", String(chatOpen));
+    } catch {}
+  }, [chatOpen]);
   const [wakeWordActive, setWakeWordActive] = useState(false);
   const [micMuted, setMicMuted] = useState<boolean>(false);
   const [clapFlash, setClapFlash] = useState<boolean>(false);
@@ -1276,48 +1287,51 @@ export default function App() {
 
       {/* 2. Palco Central 3D + Top HUD Minimalista */}
       <main className="flex-1 min-w-0 relative flex flex-col items-center justify-center z-10 overflow-hidden">
-        {/* Top HUD enxuto e respirável */}
-        <header className="absolute top-0 inset-x-0 z-30 flex items-center justify-between gap-3 px-5 py-3.5 pointer-events-none">
+        {/* Top HUD enxuto em 3 zonas com altura uniforme (h-9) */}
+        <header className="absolute top-0 inset-x-0 z-30 flex items-center justify-between gap-3 px-5 py-4 pointer-events-none">
           {/* Esquerda: Wordmark + Conexão */}
-          <div className="flex items-center gap-3 pointer-events-auto">
-            <div className="flex flex-col">
+          <div className="flex items-center gap-3 min-w-0 pointer-events-auto">
+            <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-[13px] font-bold tracking-[0.28em] text-white leading-none">
+                <h1
+                  title="F.R.Y.I.Vs — Sistema Fronteira de Inteligência Virtual"
+                  className="text-sm font-bold tracking-[0.26em] text-[#e8edf5] leading-none whitespace-nowrap"
+                >
                   F.R.Y.I.Vs
                 </h1>
                 <span
                   title={wsConnected ? "Conectado em tempo real (WebSocket)" : "Reconectando..."}
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    wsConnected ? "bg-emerald-400" : "bg-red-400"
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    wsConnected ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]" : "bg-red-400"
                   }`}
                 />
               </div>
-              <p className="text-[8.5px] uppercase tracking-[0.24em] text-slate-400 font-mono mt-1">
-                SISTEMA FRONTEIRA DE INTELIGÊNCIA <span className="text-cyan-400 font-semibold">VIRTUAL</span>
+              <p className="hidden 2xl:block text-[9.5px] uppercase tracking-[0.22em] text-slate-400 font-mono mt-1 whitespace-nowrap">
+                SISTEMA FRONTEIRA DE INTELIGÊNCIA <span className="text-violet-300 font-semibold">VIRTUAL</span>
               </p>
             </div>
           </div>
 
           {/* Centro: Pílula de Estado Cognitivo */}
-          <div className="hidden md:flex items-center gap-2 px-4 py-1.5 rounded-full border border-white/10 bg-[#050b16]/80 backdrop-blur-xl">
+          <div className="hidden md:inline-flex items-center gap-2 h-9 px-4 rounded-full border border-white/10 bg-[#0b101e]/85 backdrop-blur-xl shrink-0">
             <span className={`w-2 h-2 rounded-full ${stateDotColors[aiState]}`} />
-            <span className="text-[10px] uppercase tracking-[0.22em] font-mono font-semibold text-slate-200">
+            <span className="text-[11px] uppercase tracking-[0.2em] font-mono font-semibold text-[#e8edf5] whitespace-nowrap">
               {stateTitles[aiState]}
             </span>
           </div>
 
           {/* Direita: Seletor Unificado (Motor + Perfil) + Agentes + E2EE */}
-          <div className="flex items-center gap-2 pointer-events-auto">
+          <div className="flex items-center gap-2 shrink-0 pointer-events-auto">
             <div ref={enginePopoverRef} className="relative">
               <button
                 type="button"
                 onClick={() => setEnginePopoverOpen((v) => !v)}
                 aria-expanded={enginePopoverOpen}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#060d1c]/85 border border-white/12 hover:border-cyan-400/40 text-[11px] font-mono text-slate-200 transition-all cursor-pointer backdrop-blur-xl"
+                className="inline-flex items-center gap-2 h-9 px-3 rounded-xl bg-[#0b101e]/88 border border-white/12 hover:border-violet-400/45 text-[11px] font-mono text-[#e8edf5] transition-all cursor-pointer backdrop-blur-xl whitespace-nowrap"
               >
                 <Icons8Icon name={currentEngine.icon} size={13} className={currentEngine.color} />
                 <span className="font-semibold">{currentEngine.label}</span>
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-500">·</span>
                 <span className="text-slate-300">{currentProfile.name}</span>
                 <Icons8Icon
                   name="chevron-down"
@@ -1329,7 +1343,7 @@ export default function App() {
               </button>
 
               {enginePopoverOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 rounded-2xl bg-[#050b18]/98 border border-white/12 shadow-2xl backdrop-blur-3xl p-3 space-y-3 z-50">
+                <div className="absolute right-0 top-full mt-2 w-72 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl bg-[#10182b]/98 border border-white/14 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-3xl p-3.5 space-y-3 z-50">
                   <div>
                     <p className="text-[9.5px] font-mono uppercase tracking-widest text-slate-400 font-semibold px-1 mb-1.5">
                       Motor de Inteligência
@@ -1409,7 +1423,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAgentsPanelOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/14 hover:bg-cyan-500/24 border border-cyan-400/35 text-cyan-200 text-[11px] font-mono font-semibold transition-all cursor-pointer backdrop-blur-xl"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-cyan-500/14 hover:bg-cyan-500/24 border border-cyan-400/35 text-cyan-200 text-[11px] font-mono font-semibold transition-all cursor-pointer backdrop-blur-xl whitespace-nowrap shrink-0"
             >
               <Icons8Icon name="bot" size={14} className="text-cyan-300" />
               <span className="hidden sm:inline">Agentes</span>
@@ -1423,7 +1437,7 @@ export default function App() {
             {e2eeUnlocked && (
               <div
                 title="Sessão Criptografada Ponta a Ponta (ECDH P-256 + AES-256-GCM)"
-                className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/12 border border-emerald-400/30 text-emerald-300 text-[10px] font-mono"
+                className="hidden xl:inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl bg-emerald-500/12 border border-emerald-400/30 text-emerald-300 text-[11px] font-mono whitespace-nowrap shrink-0"
               >
                 <Icons8Icon name="shield-check" size={13} className="text-emerald-400" />
                 <span>E2EE</span>
@@ -1434,7 +1448,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsFullScreenOrb(false)}
-                className="px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-[11px] font-mono text-slate-200 cursor-pointer"
+                className="h-9 px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-[11px] font-mono text-slate-200 cursor-pointer whitespace-nowrap shrink-0"
               >
                 Sair Tela Cheia
               </button>
@@ -1455,9 +1469,9 @@ export default function App() {
           )}
         </div>
 
-        {/* Dock Flutuante de Voz */}
-        <div className="absolute bottom-7 z-20 flex flex-col items-center gap-2.5">
-          <div className="flex items-center gap-3 px-4 py-2 rounded-full bg-[#050b16]/80 border border-white/10 backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)]">
+        {/* Dock Flutuante de Voz (simétrico; Parar entra sob demanda em thinking/speaking) */}
+        <div className="absolute bottom-6 z-20 flex flex-col items-center gap-2.5 px-4">
+          <div className="inline-flex items-center justify-center gap-2.5 px-3 py-2 rounded-full bg-[#0c1222]/88 border border-white/12 backdrop-blur-2xl shadow-[0_14px_40px_rgba(0,0,0,0.72)]">
             <button
               type="button"
               onClick={toggleMicMute}
@@ -1522,29 +1536,26 @@ export default function App() {
               </button>
             )}
 
-            {/* Botão Parar sempre reservado no layout (evita deslocar o dock e cliques acidentais) */}
-            <button
-              type="button"
-              onClick={pararComandoAtivo}
-              disabled={!(aiState === "thinking" || aiState === "speaking")}
-              tabIndex={aiState === "thinking" || aiState === "speaking" ? 0 : -1}
-              title="Interromper resposta/execução atual"
-              aria-label="Parar comando atual"
-              className={`w-10 h-10 rounded-full flex items-center justify-center border transition-all ${
-                aiState === "thinking" || aiState === "speaking"
-                  ? "bg-red-500/25 hover:bg-red-500/40 border-red-400/45 text-red-200 cursor-pointer opacity-100"
-                  : "opacity-0 pointer-events-none border-transparent"
-              }`}
-            >
-              <Icons8Icon name="close" className="w-4 h-4" />
-            </button>
+            {(aiState === "thinking" || aiState === "speaking") && (
+              <button
+                type="button"
+                onClick={pararComandoAtivo}
+                title="Interromper resposta/execução atual"
+                aria-label="Parar comando atual"
+                className="w-10 h-10 rounded-full flex items-center justify-center border bg-red-500/25 hover:bg-red-500/40 border-red-400/50 text-red-200 cursor-pointer transition-all"
+              >
+                <Icons8Icon name="close" className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
           <div
-            className={`inline-flex items-center gap-1.5 text-[10px] font-mono ${
+            role="status"
+            aria-live="polite"
+            className={`inline-flex items-center gap-1.5 text-[11px] font-mono ${
               !isWebMode && !wsConnected
-                ? "text-amber-300 bg-red-500/15 border border-amber-400/40 px-2.5 py-0.5 rounded-full"
-                : "text-slate-400"
+                ? "text-amber-200 bg-red-500/18 border border-amber-400/45 px-3 py-1 rounded-full"
+                : "text-slate-300"
             }`}
           >
             <Icons8Icon
@@ -1591,25 +1602,36 @@ export default function App() {
         </div>
       </main>
 
-      {/* 3. Terminal de Diálogo Rico (Direita) */}
+      {/* Backdrop mobile/tablet quando Terminal Neural abre como drawer */}
+      {chatOpen && !isFullScreenOrb && (
+        <div
+          aria-hidden="true"
+          onClick={() => setChatOpen(false)}
+          className="lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-xs"
+        />
+      )}
+
+      {/* 3. Terminal de Diálogo Rico (Split-Pane responsivo >= lg; Drawer overlay < lg) */}
       <section
         aria-label="Terminal de Diálogo"
-        className={`h-full z-20 flex flex-col border-l border-white/10 bg-[#040914]/92 backdrop-blur-3xl transition-all duration-300 ease-out overflow-hidden ${
-          chatOpen && !isFullScreenOrb ? "w-[440px] opacity-100" : "w-0 opacity-0"
+        className={`h-full flex flex-col border-l border-white/10 bg-[#080c16]/96 backdrop-blur-3xl transition-all duration-300 ease-out overflow-hidden ${
+          chatOpen && !isFullScreenOrb
+            ? "fixed inset-y-0 right-0 z-40 w-[min(92vw,420px)] lg:static lg:z-20 lg:w-[clamp(340px,30vw,420px)] lg:shrink-0 opacity-100"
+            : "w-0 border-l-0 opacity-0 pointer-events-none"
         }`}
       >
         {chatOpen && !isFullScreenOrb && (
-          <div className="flex flex-col h-full min-w-[440px]">
+          <div className="flex flex-col h-full min-h-0 w-full">
             {/* Header enxuto do Chat */}
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/8 bg-[#050c1a]/80">
-              <div className="flex items-center gap-2.5">
-                <Icons8Icon name="message" size={16} className="text-cyan-400" />
-                <div>
-                  <h2 className="text-xs font-mono uppercase tracking-[0.18em] text-white font-bold">
+            <div className="shrink-0 flex items-center justify-between px-5 py-3.5 border-b border-white/8 bg-[#0c1220]/90">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Icons8Icon name="message" size={16} className="text-violet-300 shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-xs font-mono uppercase tracking-[0.18em] text-[#e8edf5] font-bold truncate">
                     Terminal Neural
                   </h2>
-                  <p className="text-[10px] font-mono text-slate-400 flex items-center gap-2 mt-0.5">
-                    <span>
+                  <p className="text-[10.5px] font-mono text-slate-400 flex items-center gap-2 mt-0.5">
+                    <span className="truncate">
                       {status.gemini_configured ? "Gemini Cloud" : status.model || "Ollama"}
                     </span>
                     <span>·</span>
@@ -1649,8 +1671,8 @@ export default function App() {
               </div>
             </div>
 
-            {/* Área de Mensagens */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+            {/* Área de Mensagens (min-h-0 garante scroll interno limpo em flexbox) */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
               {messages.length === 0 ? (
                 <div className="h-full flex flex-col justify-center gap-5 py-4">
                   <div className="relative overflow-hidden rounded-2xl border border-cyan-400/20 p-5 flex flex-col items-center text-center gap-2.5">
@@ -1765,7 +1787,7 @@ export default function App() {
                         }`}
                       >
                         <div
-                          className={`flex items-center gap-1.5 text-[9.5px] font-mono ${
+                          className={`flex items-center gap-1.5 text-[10.5px] font-mono ${
                             isUser ? "flex-row-reverse" : "flex-row"
                           }`}
                         >
@@ -1776,29 +1798,30 @@ export default function App() {
                           >
                             {isUser ? "VOCÊ" : "F.R.Y.I.Vs"}
                           </span>
-                          <span className="text-slate-600">·</span>
-                          <span className="text-slate-500 tabular-nums">{msg.time}</span>
+                          <span className="text-slate-500">·</span>
+                          <span className="text-slate-400 tabular-nums">{msg.time}</span>
                           {!isUser && (
                             <button
                               type="button"
                               onClick={() => handleCopyMsg(i, msg.text)}
                               title="Copiar resposta"
-                              className="text-slate-500 hover:text-cyan-300 transition-colors ml-1 cursor-pointer"
+                              aria-label="Copiar resposta"
+                              className="w-6 h-6 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-violet-300 hover:bg-white/8 transition-colors ml-0.5 cursor-pointer"
                             >
                               {copiedMsgIdx === i ? (
-                                <Icons8Icon name="check" size={12} className="text-emerald-400" />
+                                <Icons8Icon name="check" size={13} className="text-emerald-400" />
                               ) : (
-                                <Icons8Icon name="copy" size={12} />
+                                <Icons8Icon name="copy" size={13} />
                               )}
                             </button>
                           )}
                         </div>
 
                         <div
-                          className={`px-3.5 py-2.5 text-[12.5px] select-text max-w-full ${
+                          className={`px-4 py-3 text-[13.5px] leading-[1.6] select-text max-w-full ${
                             isUser
-                              ? "rounded-2xl rounded-tr-sm bg-cyan-500/18 border border-cyan-400/30 text-white"
-                              : "rounded-2xl rounded-tl-sm bg-[#081121] border border-white/10 text-slate-200"
+                              ? "rounded-2xl rounded-tr-sm bg-cyan-500/14 border border-cyan-400/30 text-[#f1f5f9]"
+                              : "rounded-2xl rounded-tl-sm bg-[#0f1626] border border-white/10 text-[#e8edf5]"
                           }`}
                           style={{ wordBreak: "break-word", overflowWrap: "anywhere" }}
                         >
@@ -1855,8 +1878,8 @@ export default function App() {
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Composer */}
-            <div className="p-4 pt-2 border-t border-white/8 bg-[#050c1a]/70">
+            {/* Composer (raios concêntricos: rounded-2xl externo + p-2 + rounded-xl interno) */}
+            <div className="shrink-0 p-4 pt-3 border-t border-white/8 bg-[#0c1220]/85">
               <input
                 ref={fileUploadInputRef}
                 type="file"
@@ -1866,7 +1889,7 @@ export default function App() {
               />
               <form
                 onSubmit={handleSend}
-                className="flex items-end gap-2 p-1.5 pl-2.5 bg-[#070f20] border border-white/12 rounded-2xl focus-within:border-cyan-400/55 transition-all"
+                className="flex items-end gap-2 p-2 bg-[#121a2e] border border-white/12 rounded-2xl focus-within:border-violet-400/55 transition-all"
               >
                 <button
                   type="button"
@@ -1874,7 +1897,7 @@ export default function App() {
                   disabled={uploadingFile}
                   title="Enviar planilha (.xlsx/.csv) ou documento (.docx) para o workspace"
                   aria-label="Enviar arquivo para análise"
-                  className="w-8 h-8 mb-0.5 shrink-0 flex items-center justify-center rounded-xl text-slate-400 hover:text-cyan-300 hover:bg-cyan-500/12 transition-colors cursor-pointer disabled:opacity-40"
+                  className="w-9 h-9 shrink-0 flex items-center justify-center rounded-xl text-slate-400 hover:text-violet-300 hover:bg-violet-500/12 transition-colors cursor-pointer disabled:opacity-40"
                 >
                   <Icons8Icon
                     name={uploadingFile ? "loader" : "book-add"}
