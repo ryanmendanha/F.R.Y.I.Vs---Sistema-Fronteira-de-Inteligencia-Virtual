@@ -347,6 +347,61 @@ class TestVoiceDaemonStateMachine:
         assert comandos == ["abra o chrome"]
         assert daemon.estado == "DORMINDO"
 
+    def test_desktop_padrao_desativa_palmas_e_usa_apenas_chamada_voz(self, monkeypatch):
+        from core import voice_daemon
+
+        monkeypatch.setenv("FRYIVS_MODE", "desktop")
+        monkeypatch.setenv("CLAP_WAKE_ENABLED", "true")
+        senhor_tocado = []
+        comandos = []
+        eventos_ws = []
+        daemon = VoiceDaemon(
+            tocar_senhor_fn=lambda: senhor_tocado.append(True),
+            executar_comando_fn=lambda cmd: comandos.append(cmd),
+            notificar_fn=lambda ev: eventos_ws.append(ev),
+            tocando_fn=lambda: False,
+        )
+        assert daemon._usar_clap is False
+        assert daemon._clap_detector is None
+
+        # Calibra piso de ruído realista primeiro (~0.0014 -> limiar_rms=0.015)
+        for _ in range(10):
+            daemon.processar_chunk(_bloco_fala(0.0014))
+
+        # Estalo/palma percussivo no modo Desktop não pode acordar a IA
+        t = np.arange(200, dtype=np.float32) / 16000.0
+        burst = (np.sin(2 * np.pi * 2400.0 * t) * np.exp(-t / 0.003)).astype(np.float32) * 0.45
+        clap_chunk = np.zeros(CHUNK_SIZE, dtype=np.float32)
+        clap_chunk[256 : 256 + len(burst)] = burst
+
+        monkeypatch.setattr(daemon, "_transcrever_wake", lambda _a: "")
+        daemon.processar_chunk(clap_chunk)
+        daemon.processar_chunk(_bloco_silencio())
+        daemon.processar_chunk(_bloco_silencio())
+        daemon.processar_chunk(clap_chunk)
+        for _ in range(4):
+            daemon.processar_chunk(_bloco_silencio())
+
+        assert senhor_tocado == []
+        assert daemon.estado == "DORMINDO"
+        assert not any(ev.get("type") == "clap_detected" for ev in eventos_ws)
+
+        monkeypatch.setattr(voice_daemon, "_daemon_instance", daemon)
+        st = voice_daemon.status()
+        assert st["clap"]["enabled"] is False
+        assert st["clap"]["desktop_voice_only"] is True
+        assert st["openwakeword"]["engine"] == "Whisper Wake Word (somente voz)"
+
+        # Já a chamada de voz ("Frives...") acorda normalmente e executa o pedido
+        monkeypatch.setattr(daemon, "_transcrever_wake", lambda _a: "Frives, que horas são?")
+        monkeypatch.setattr(daemon, "_transcrever_cmd", lambda _a: "Frives, que horas são?")
+        for _ in range(4):
+            daemon.processar_chunk(_bloco_fala(0.08))
+        for _ in range(4):
+            daemon.processar_chunk(_bloco_silencio())
+
+        assert comandos == ["que horas sao"]
+
 
 class TestWebCoPilotNavigation:
     """Valida resolução de links ordinais e roteamento de navegação na aba aberta."""

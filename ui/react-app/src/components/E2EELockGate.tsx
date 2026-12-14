@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Icons8Icon } from "@/components/Icons8Icon";
-import AnimatedGradient from "@/registry/spell-ui/animated-gradient";
+import { LotusStage } from "@/components/AIOrb/LotusStage";
 import {
   E2EEAuthError,
   performE2EEUnlock,
@@ -62,32 +62,28 @@ export const E2EELockGate: React.FC<E2EELockGateProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#02060f]/95 backdrop-blur-2xl p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#02040a]/95 backdrop-blur-2xl p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="e2ee-gate-title"
     >
-      {/* Fundo sutil com AnimatedGradient (Prism) */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden opacity-45">
-        <AnimatedGradient
-          style={{ zIndex: 0 }}
-          config={{ preset: "Prism", speed: 18 }}
-          noise={{ opacity: 0.06 }}
-        />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_42%,transparent_10%,#02060f_82%)]" />
+      {/* Palco Lótus 3D + Mandala ao vivo como entrada visual */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden opacity-55">
+        <LotusStage state="idle" audioLevel={0} className="w-full h-full" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_48%,rgba(2,4,10,0.45)_0%,rgba(2,4,10,0.88)_82%)]" />
       </div>
 
       {/* Card glassmorphism minimalista */}
-      <div className="relative w-full max-w-[390px] rounded-3xl border border-white/12 bg-[#060d1c]/82 shadow-[0_24px_80px_rgba(2,6,23,0.75),0_0_50px_rgba(34,211,238,0.10)] backdrop-blur-3xl px-7 py-8 text-slate-100">
-        {/* Logo oficial centralizada com halo sutil ciano/índigo */}
+      <div className="relative w-full max-w-[390px] rounded-3xl border border-[#b86bff]/25 bg-[#050814]/88 shadow-[0_24px_80px_rgba(2,4,10,0.9),0_0_45px_rgba(184,107,255,0.16)] backdrop-blur-3xl px-7 py-8 text-slate-100">
+        {/* Logo oficial centralizada com halo Lótus violeta */}
         <div className="flex flex-col items-center text-center mb-7">
           <div className="relative mb-5 flex items-center justify-center">
-            <div className="pointer-events-none absolute -inset-3 rounded-full bg-gradient-to-tr from-cyan-500/25 via-indigo-500/20 to-sky-400/25 blur-xl" />
-            <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl border border-white/15 bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_28px_rgba(56,189,248,0.18)] backdrop-blur-xl">
+            <div className="pointer-events-none absolute -inset-3 rounded-full bg-gradient-to-tr from-fuchsia-500/25 via-purple-500/25 to-indigo-400/25 blur-xl" />
+            <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl border border-[#b86bff]/30 bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_28px_rgba(184,107,255,0.28)] backdrop-blur-xl">
               <img
                 src="/static/fryivs-icon-removebg-preview.png"
                 alt="F.R.Y.I.Vs"
-                className="h-13 w-13 object-contain drop-shadow-[0_0_14px_rgba(34,211,238,0.55)]"
+                className="h-13 w-13 object-contain drop-shadow-[0_0_14px_rgba(184,107,255,0.65)]"
               />
             </div>
           </div>
@@ -153,7 +149,7 @@ export const E2EELockGate: React.FC<E2EELockGateProps> = ({
           <button
             type="submit"
             disabled={!password.trim() || loading || lockoutSeconds > 0}
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 via-sky-400 to-indigo-400 hover:from-cyan-300 hover:via-sky-300 hover:to-indigo-300 text-slate-950 font-semibold text-sm tracking-wide shadow-[0_8px_28px_rgba(34,211,238,0.24)] transition-all disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full py-3 rounded-xl bg-gradient-to-r from-violet-400 via-fuchsia-400 to-cyan-400 hover:from-violet-300 hover:via-fuchsia-300 hover:to-cyan-300 text-slate-950 font-semibold text-sm tracking-wide shadow-[0_8px_28px_rgba(184,107,255,0.28)] transition-all disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
           >
             {loading ? (
               <>

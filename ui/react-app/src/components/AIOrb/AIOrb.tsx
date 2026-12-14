@@ -6,6 +6,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { orbVertexShader, orbFragmentShader } from "./orbShaders";
 import { createOrbitalHUDScene, DEFAULT_HUD_CONFIG } from "./OrbitalHUDVisual";
+import { LotusStage } from "./LotusStage";
 import type { AIOrbProps, AIOrbConfig } from "./types";
 
 export const DEFAULT_ORB_CONFIG: AIOrbConfig = {
@@ -53,9 +54,10 @@ export const DEFAULT_ORB_CONFIG: AIOrbConfig = {
 };
 
 export const AIOrb: React.FC<AIOrbProps> = ({
-  model     = "orbital-hud",
+  model     = "lotus-3d",
   state     = "idle",
   audioLevel = 0,
+  muted      = false,
   className  = "",
   style      = {},
   orbConfig,
@@ -68,6 +70,7 @@ export const AIOrb: React.FC<AIOrbProps> = ({
   }, [state, audioLevel]);
 
   useEffect(() => {
+    if (model === "lotus-3d") return;
     const container = containerRef.current;
     if (!container) return;
 
@@ -307,6 +310,22 @@ export const AIOrb: React.FC<AIOrbProps> = ({
       }
     };
   }, [model]); // Re-montar apenas quando o modelo mudar
+
+  if (model === "lotus-3d") {
+    return (
+      <LotusStage
+        state={state}
+        audioLevel={audioLevel}
+        muted={muted}
+        className={`w-full h-full bg-[#02040a] ${className}`}
+        style={{
+          minHeight: "250px",
+          minWidth: "250px",
+          ...style,
+        }}
+      />
+    );
+  }
 
   return (
     <div

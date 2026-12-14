@@ -4,6 +4,7 @@ import AnimatedGradient from "@/registry/spell-ui/animated-gradient";
 import { AIOrb } from "@/components/AIOrb";
 import type { AIOrbState, AIOrbModel } from "@/components/AIOrb/types";
 import { E2EELockGate } from "@/components/E2EELockGate";
+import { LotusIntroOverlay } from "@/components/LotusIntroOverlay";
 import { AgentsControlPanel } from "@/components/AgentsControlPanel";
 import { CommandRail, type GradientModeOption } from "@/components/CommandRail";
 import { KnowledgeBaseDrawer } from "@/components/KnowledgeBaseDrawer";
@@ -125,7 +126,6 @@ export default function App() {
   const [chatOpen, setChatOpen] = useState(true);
   const [wakeWordActive, setWakeWordActive] = useState(false);
   const [micMuted, setMicMuted] = useState<boolean>(false);
-  const [clapEnabled, setClapEnabled] = useState<boolean>(true);
   const [clapFlash, setClapFlash] = useState<boolean>(false);
   const clapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const webVoiceRef = useRef<WebVoiceEngine | null>(null);
@@ -157,16 +157,17 @@ export default function App() {
 
   const [orbModel, setOrbModel] = useState<AIOrbModel>(() => {
     try {
-      return (localStorage.getItem("fryvis_orb_model") as AIOrbModel) || "orbital-hud";
+      return (localStorage.getItem("fryvis_orb_model_v2") as AIOrbModel) || "lotus-3d";
     } catch {
-      return "orbital-hud";
+      return "lotus-3d";
     }
   });
+  const [showLotusIntro, setShowLotusIntro] = useState(false);
 
   const handleOrbModelChange = (m: AIOrbModel) => {
     setOrbModel(m);
     try {
-      localStorage.setItem("fryvis_orb_model", m);
+      localStorage.setItem("fryvis_orb_model_v2", m);
     } catch {}
   };
 
@@ -313,6 +314,7 @@ export default function App() {
         setE2eeLockoutSecs(e2eeSt.lockout_remaining_seconds || 0);
         if (!e2eeSt.required) {
           setE2eeUnlocked(true);
+          setShowLotusIntro(true);
         } else if (e2eeSt.unlocked && e2eeSt.session_valid && storedToken) {
           setE2eeSessionToken(storedToken);
           setE2eeUnlocked(true);
@@ -363,15 +365,6 @@ export default function App() {
       .then((kb) => {
         if (active && typeof kb.count === "number") {
           setKbChunksCount(kb.count);
-        }
-      })
-      .catch(() => {});
-
-    fetch("/api/voice/clap")
-      .then((res) => res.json())
-      .then((cl) => {
-        if (active && typeof cl.enabled === "boolean") {
-          setClapEnabled(cl.enabled);
         }
       })
       .catch(() => {});
@@ -509,9 +502,7 @@ export default function App() {
             }
           } else if (data.type === "mic_muted") {
             if (typeof data.muted === "boolean") setMicMuted(data.muted);
-          } else if (data.type === "clap_config") {
-            if (typeof data.enabled === "boolean") setClapEnabled(data.enabled);
-          } else if (data.type === "clap_detected") {
+          } else if (data.type === "clap_detected" && isWebModeRef.current) {
             setClapFlash(true);
             if (clapTimerRef.current) clearTimeout(clapTimerRef.current);
             clapTimerRef.current = setTimeout(() => setClapFlash(false), 2400);
@@ -652,6 +643,14 @@ export default function App() {
     const u = new SpeechSynthesisUtterance(cleaned);
     (window as any).__fryvisActiveUtterance = u;
     u.lang = "pt-BR";
+    try {
+      const voices = window.speechSynthesis.getVoices?.() || [];
+      const ptBrVoice =
+        voices.find((v) => /pt[-_]br/i.test(v.lang)) ||
+        voices.find((v) => /^pt\b/i.test(v.lang)) ||
+        voices.find((v) => /portugu/i.test(v.name));
+      if (ptBrVoice) u.voice = ptBrVoice;
+    } catch {}
     u.rate = 1.05;
     u.pitch = 1.0;
     u.onend = finishSpeech;
@@ -670,6 +669,7 @@ export default function App() {
     setE2eeSessionToken(session.token);
     setE2eeUnlocked(true);
     setE2eeLockoutSecs(0);
+    setShowLotusIntro(true);
   };
 
   const handleLockAI = async () => {
@@ -1193,30 +1193,13 @@ export default function App() {
 
   const toggleClapWake = async () => {
     if (e2eeRequired && !e2eeUnlocked) return;
-    if (isWebMode) {
-      setWebClapActive((v) => !v);
-      return;
-    }
-    const nextVal = !clapEnabled;
-    setClapEnabled(nextVal);
-    try {
-      const res = await fetch("/api/voice/clap", {
-        method: "POST",
-        headers: buildE2EEHeaders(e2eeSessionToken, { "Content-Type": "application/json" }),
-        body: JSON.stringify({ enabled: nextVal }),
-      });
-      if (res.status === 423) {
-        forceLocalLock();
-        setClapEnabled(!nextVal);
-      }
-    } catch {
-      setClapEnabled(!nextVal);
-    }
+    if (!isWebMode) return;
+    setWebClapActive((v) => !v);
   };
 
   const activeGradientPreset =
     gradientMode === "auto"
-      ? clapFlash || aiState === "listening"
+      ? (isWebMode && clapFlash) || aiState === "listening"
         ? "Pulse"
         : aiState === "thinking"
           ? "Plasma"
@@ -1226,14 +1209,14 @@ export default function App() {
         : gradientMode;
 
   const activeGradientSpeed =
-    aiState === "speaking" ? Math.round(30 + audioLevel * 36) : clapFlash ? 42 : 28;
+    aiState === "speaking" ? Math.round(30 + audioLevel * 36) : isWebMode && clapFlash ? 42 : 28;
 
   return (
     <div className="w-screen h-dvh flex overflow-hidden bg-[#02050b] text-slate-200 font-sans selection:bg-cyan-500/30">
       <audio ref={audioRef} className="hidden" preload="auto" />
 
-      {/* Camada Spell UI AnimatedGradient (Prism / Reativo) + Partículas Sutis */}
-      {gradientMode !== "off" && (
+      {/* Camada Spell UI AnimatedGradient (oculta no modo Lótus 3D para manter contraste limpo) */}
+      {orbModel !== "lotus-3d" && gradientMode !== "off" && (
         <div className="fixed inset-0 z-0 pointer-events-none opacity-45 transition-opacity duration-700">
           <AnimatedGradient
             paused={agentsPanelOpen}
@@ -1459,13 +1442,14 @@ export default function App() {
           </div>
         </header>
 
-        {/* Orbe 3D Central (pausado quando Escritório 3D está em tela cheia p/ poupar GPU) */}
+        {/* Orbe 3D Central (WebGL único: montado só quando destravado e sem intro/escritório 3D) */}
         <div className="w-full h-full flex items-center justify-center relative">
-          {!agentsPanelOpen && (
+          {!agentsPanelOpen && e2eeUnlocked && !showLotusIntro && (
             <AIOrb
               model={orbModel}
               state={aiState}
               audioLevel={audioLevel}
+              muted={micMuted}
               className="w-full h-full"
             />
           )}
@@ -1516,29 +1500,27 @@ export default function App() {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={toggleClapWake}
-              title={
-                isWebMode
-                  ? webClapActive
+            {isWebMode && (
+              <button
+                type="button"
+                onClick={toggleClapWake}
+                title={
+                  webClapActive
                     ? "Modo Palmas ativo no navegador (clique para desligar microfone)"
                     : "Ativar despertar por 2 palmas no navegador (sem ficar ouvindo fala)"
-                  : clapEnabled
-                    ? "Ativação por 2 palmas ativa (clique para desativar)"
-                    : "Ativar despertar por 2 palmas (Clap on Jarvis)"
-              }
-              aria-label="Alternar ativação por duas palmas"
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer border ${
-                clapFlash
-                  ? "bg-emerald-400 border-emerald-200 text-slate-950 scale-110 shadow-[0_0_22px_rgba(52,211,153,0.75)]"
-                  : (isWebMode ? webClapActive : clapEnabled)
-                    ? "bg-emerald-500/16 border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/26"
-                    : "bg-white/[0.04] border-white/10 text-slate-500 hover:text-slate-300"
-              }`}
-            >
-              <Icons8Icon name="applause" className="w-[18px] h-[18px]" />
-            </button>
+                }
+                aria-label="Alternar ativação por duas palmas"
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer border ${
+                  clapFlash
+                    ? "bg-emerald-400 border-emerald-200 text-slate-950 scale-110 shadow-[0_0_22px_rgba(52,211,153,0.75)]"
+                    : webClapActive
+                      ? "bg-emerald-500/16 border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/26"
+                      : "bg-white/[0.04] border-white/10 text-slate-500 hover:text-slate-300"
+                }`}
+              >
+                <Icons8Icon name="applause" className="w-[18px] h-[18px]" />
+              </button>
+            )}
 
             {/* Botão Parar sempre reservado no layout (evita deslocar o dock e cliques acidentais) */}
             <button
@@ -1569,7 +1551,7 @@ export default function App() {
               name={
                 !isWebMode && !wsConnected
                   ? "alert-triangle"
-                  : clapFlash || (isWebMode && webClapActive)
+                  : isWebMode && (clapFlash || webClapActive)
                     ? "applause"
                     : "radio"
               }
@@ -1577,7 +1559,7 @@ export default function App() {
               className={
                 !isWebMode && !wsConnected
                   ? "text-red-400 animate-pulse"
-                  : clapFlash
+                  : isWebMode && clapFlash
                     ? "text-emerald-300 animate-bounce"
                     : micMuted
                       ? "text-red-400"
@@ -1589,23 +1571,21 @@ export default function App() {
             <span>
               {!isWebMode && !wsConnected
                 ? "Servidor local desconectado · inicie iniciar_fryivs.bat"
-                : clapFlash
-                  ? "2 palmas detectadas · ouvindo senhor!"
-                  : micMuted
-                    ? "Voz silenciada"
-                    : isWebMode
-                      ? aiState === "listening"
+                : micMuted
+                  ? "Voz silenciada"
+                  : isWebMode
+                    ? clapFlash
+                      ? "2 palmas detectadas · ouvindo senhor!"
+                      : aiState === "listening"
                         ? "Ouvindo pedido · clique no mic para enviar"
                         : micDeniedReason
                           ? "Microfone bloqueado · clique no mic para permitir"
                           : webClapActive
                             ? "Modo Palmas ativo · bata 2 palmas ou clique no mic"
                             : "Microfone desligado · clique no mic ou ative 2 palmas"
-                      : wakeWordActive
-                        ? clapEnabled
-                          ? 'Escuta ativa · diga "FRYIVS" ou bata 2 palmas'
-                          : 'Escuta ativa · diga "FRYIVS"'
-                        : "Escuta em espera"}
+                    : wakeWordActive
+                      ? 'Escuta ativa · diga "FRYIVS"'
+                      : "Escuta em espera"}
             </span>
           </div>
         </div>
@@ -1690,7 +1670,9 @@ export default function App() {
                         Núcleo F.R.Y.I.Vs Operacional
                       </p>
                       <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                        Comande por voz, bata duas palmas ou acione o esquadrão abaixo.
+                        {isWebMode
+                          ? "Comande por voz, bata duas palmas ou acione o esquadrão abaixo."
+                          : 'Comande por voz dizendo "FRYIVS" ou acione o esquadrão abaixo.'}
                       </p>
                     </div>
                   </div>
@@ -1953,6 +1935,10 @@ export default function App() {
         onClose={() => setKbDrawerOpen(false)}
         onStatusUpdated={(total) => setKbChunksCount(total)}
       />
+
+      {showLotusIntro && e2eeUnlocked && (
+        <LotusIntroOverlay onComplete={() => setShowLotusIntro(false)} />
+      )}
 
       {!e2eeChecking && e2eeRequired && !e2eeUnlocked && (
         <E2EELockGate

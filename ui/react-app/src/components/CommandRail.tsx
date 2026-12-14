@@ -122,9 +122,21 @@ export const CommandRail: React.FC<CommandRailProps> = ({
         <button
           type="button"
           onClick={() =>
-            onOrbModelChange(orbModel === "orbital-hud" ? "neural-fibonacci" : "orbital-hud")
+            onOrbModelChange(
+              orbModel === "lotus-3d"
+                ? "orbital-hud"
+                : orbModel === "orbital-hud"
+                  ? "neural-fibonacci"
+                  : "lotus-3d",
+            )
           }
-          title={`Alternar estilo do Orbe (${orbModel === "orbital-hud" ? "Orbital HUD" : "Neural Fibonacci"})`}
+          title={`Alternar estilo do Orbe (${
+            orbModel === "lotus-3d"
+              ? "Lótus 3D"
+              : orbModel === "orbital-hud"
+                ? "Orbital HUD"
+                : "Neural Fibonacci"
+          })`}
           aria-label="Alternar visualização do Orbe 3D"
           className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-400/30 flex items-center justify-center hover:border-cyan-400/60 hover:bg-cyan-500/18 transition-all cursor-pointer shadow-[0_0_16px_rgba(34,211,238,0.18)]"
         >
@@ -198,15 +210,27 @@ export const CommandRail: React.FC<CommandRailProps> = ({
           <button
             type="button"
             onClick={() =>
-              onOrbModelChange(orbModel === "orbital-hud" ? "neural-fibonacci" : "orbital-hud")
+              onOrbModelChange(
+                orbModel === "lotus-3d"
+                  ? "orbital-hud"
+                  : orbModel === "orbital-hud"
+                    ? "neural-fibonacci"
+                    : "lotus-3d",
+              )
             }
             aria-label="Alternar Geometria do Orbe"
-            title={`Geometria do Orbe: ${orbModel === "orbital-hud" ? "Orbital HUD" : "Neural Fibonacci"}`}
+            title={`Geometria do Orbe: ${
+              orbModel === "lotus-3d"
+                ? "Lótus 3D"
+                : orbModel === "orbital-hud"
+                  ? "Orbital HUD"
+                  : "Neural Fibonacci"
+            }`}
             className={`${railBtnBase} bg-white/[0.03] border-white/8 text-slate-400 hover:text-white hover:border-white/25 hover:bg-white/8`}
           >
             <Icons8Icon name="orbit" className="w-[19px] h-[19px]" />
             <span className="absolute -bottom-1 px-1 rounded bg-[#091224] border border-white/15 text-[7px] font-mono text-cyan-300 uppercase">
-              {orbModel === "orbital-hud" ? "HUD" : "FIB"}
+              {orbModel === "lotus-3d" ? "LOT" : orbModel === "orbital-hud" ? "HUD" : "FIB"}
             </span>
           </button>
 

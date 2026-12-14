@@ -76,7 +76,7 @@ class ClapDetector:
         cooldown: float = 2.5,
         sample_rate: int = SAMPLE_RATE_DEFAULT,
     ) -> None:
-        env_enabled = os.getenv("CLAP_WAKE_ENABLED", "true").strip().lower()
+        env_enabled = os.getenv("CLAP_WAKE_ENABLED", "false").strip().lower()
         if enabled is None:
             enabled = env_enabled not in ("false", "0", "no", "nao", "não")
         env_sens = (sensitivity or os.getenv("CLAP_SENSITIVITY", "media")).strip().lower()

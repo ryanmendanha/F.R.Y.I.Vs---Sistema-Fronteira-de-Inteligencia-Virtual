@@ -1,6 +1,6 @@
 export type AIOrbState = "idle" | "listening" | "thinking" | "speaking";
 
-export type AIOrbModel = "orbital-hud" | "neural-fibonacci";
+export type AIOrbModel = "lotus-3d" | "orbital-hud" | "neural-fibonacci";
 
 export interface AIOrbColors {
   royalBlue: string;
@@ -54,6 +54,7 @@ export interface AIOrbProps {
   audioLevel?: number; // 0.0 to 1.0
   className?: string;
   style?: React.CSSProperties;
+  muted?: boolean;
   enableAudioReaction?: boolean;
   orbConfig?: Partial<AIOrbConfig>;
 }

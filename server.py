@@ -412,6 +412,12 @@ def get_system_status() -> dict[str, Any]:
         daemon_info = {"active": False, "state": "INATIVO"}
         artefato = None
 
+    from core.runtime_mode import is_web_mode
+    active_skills = [
+        k
+        for k in SKILLS_REGISTRY.keys()
+        if is_skill_allowed_in_mode(k) and (is_web_mode() or k != "configurar_ativacao_palmas")
+    ]
     return {
         "status": "online",
         "assistant_name": "F.R.Y.I.Vs",
@@ -425,8 +431,8 @@ def get_system_status() -> dict[str, Any]:
         "gemini_online": is_gemini_online(),
         "memory_count": mem_count,
         "skills_indexed_count": skills_indexed,
-        "skills_count": len(SKILLS_REGISTRY),
-        "available_skills": list(SKILLS_REGISTRY.keys()),
+        "skills_count": len(active_skills),
+        "available_skills": active_skills,
         "voice_daemon": daemon_info,
         "voice_daemon_active": daemon_info.get("active", False),
         "mic_muted": daemon_info.get("muted", False),
@@ -690,8 +696,16 @@ class ClapConfigRequest(BaseModel):
 
 @app.get("/api/voice/clap")
 def get_clap_status() -> dict[str, Any]:
-    """Retorna o estado atual do detector de duas palmas (Clap on Jarvis)."""
+    """Retorna o estado atual do detector de duas palmas (somente voz no Desktop)."""
     from core.clap_detector import get_clap_detector
+    from core.runtime_mode import is_web_mode
+
+    if not is_web_mode():
+        return {
+            **get_clap_detector().status(),
+            "enabled": False,
+            "desktop_voice_only": True,
+        }
     return get_clap_detector().status()
 
 
@@ -702,7 +716,21 @@ async def update_clap_config(
 ) -> dict[str, Any]:
     """Atualiza estado ativo e/ou sensibilidade do detector de duas palmas."""
     from core.clap_detector import get_clap_detector
+    from core.runtime_mode import is_web_mode
+
     det = get_clap_detector()
+    if not is_web_mode():
+        det.set_enabled(False)
+        if req.enabled is True:
+            raise HTTPException(
+                status_code=400,
+                detail="No modo Desktop a ativação por palmas está desativada; utilize apenas a chamada por voz ('FRYIVS').",
+            )
+        return {
+            **det.status(),
+            "enabled": False,
+            "desktop_voice_only": True,
+        }
     if req.enabled is not None:
         det.set_enabled(req.enabled)
     if req.sensitivity:
@@ -871,10 +899,17 @@ def remove_memory(
 @app.get("/api/skills")
 def list_skills() -> dict[str, Any]:
     """Retorna todas as skills ativas no modo atual e seus respectivos esquemas."""
-    active_names = [k for k in SKILLS_REGISTRY.keys() if is_skill_allowed_in_mode(k)]
+    from core.runtime_mode import is_web_mode
+
+    schemas = filter_active_skill_schemas(list(ALL_SKILL_SCHEMAS))
+    active_names = [
+        k
+        for k in SKILLS_REGISTRY.keys()
+        if is_skill_allowed_in_mode(k) and (is_web_mode() or k != "configurar_ativacao_palmas")
+    ]
     return {
         "skills": active_names,
-        "schemas": filter_active_skill_schemas(list(ALL_SKILL_SCHEMAS)),
+        "schemas": schemas,
     }
 
 

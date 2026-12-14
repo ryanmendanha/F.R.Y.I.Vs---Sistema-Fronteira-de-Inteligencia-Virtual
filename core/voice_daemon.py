@@ -107,7 +107,7 @@ class VoiceDaemon:
         self._oww_max_score_segmento: float = 0.0
 
         if usar_clap is None:
-            usar_clap = (not _em_teste()) or (clap_detector is not None)
+            usar_clap = clap_detector is not None
         self._usar_clap: bool = bool(usar_clap)
         self._clap_detector: ClapDetector | None = (
             clap_detector if clap_detector is not None else (get_clap_detector() if self._usar_clap else None)
@@ -789,12 +789,21 @@ def stream_aberto() -> bool:
 
 def status() -> dict[str, Any]:
     from core.e2ee_auth import is_session_unlocked
+    clap_active = bool(
+        _daemon_instance is not None
+        and _daemon_instance._usar_clap
+        and _daemon_instance._clap_detector is not None
+    )
     if _daemon_instance is not None:
         if _daemon_instance._usar_oww and _daemon_instance._oww_detector is not None:
             oww_info = _daemon_instance._oww_detector.status()
         else:
             oww_info = {
-                "engine": "Whisper + Clap (openWakeWord desativado)",
+                "engine": (
+                    "Whisper + Clap (openWakeWord desativado)"
+                    if clap_active
+                    else "Whisper Wake Word (somente voz)"
+                ),
                 "enabled": False,
                 "available": False,
             }
@@ -804,11 +813,20 @@ def status() -> dict[str, Any]:
             obter_detector_openwakeword().status()
             if oww_enabled
             else {
-                "engine": "Whisper + Clap (openWakeWord desativado)",
+                "engine": "Whisper Wake Word (somente voz)",
                 "enabled": False,
                 "available": False,
             }
         )
+    clap_info = (
+        _daemon_instance._clap_detector.status()
+        if clap_active and _daemon_instance is not None and _daemon_instance._clap_detector is not None
+        else {
+            **get_clap_detector().status(),
+            "enabled": False,
+            "desktop_voice_only": True,
+        }
+    )
     return {
         "active": ativo(),
         "stream_open": stream_aberto(),
@@ -817,7 +835,7 @@ def status() -> dict[str, Any]:
         "state": _daemon_instance.estado if _daemon_instance else "INATIVO",
         "threshold_rms": round(_daemon_instance.limiar_rms, 4) if _daemon_instance else 0.0,
         "openwakeword": oww_info,
-        "clap": get_clap_detector().status(),
+        "clap": clap_info,
     }
 
 

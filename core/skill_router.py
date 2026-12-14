@@ -895,7 +895,12 @@ class SkillRouter:
         matched_names: list[str] = []
         _weak_question_starters = ("o que e", "como funciona")
 
+        from core.runtime_mode import is_web_mode
+        _is_web_env = is_web_mode()
+
         for skill_name, triggers in SKILL_KEYWORD_RULES.items():
+            if skill_name == "configurar_ativacao_palmas" and not _is_web_env:
+                continue
             for trigger in triggers:
                 trig_norm = _sem_acentos(trigger)
                 if threshold <= 0.35 and trig_norm in _weak_question_starters:
@@ -1499,7 +1504,9 @@ class SkillRouter:
         matched_schemas = [
             self._schemas_by_name[name]
             for name in matched_names
-            if name in self._schemas_by_name and is_skill_allowed_in_mode(name)
+            if name in self._schemas_by_name
+            and is_skill_allowed_in_mode(name)
+            and (_is_web_env or name != "configurar_ativacao_palmas")
         ]
 
         return matched_schemas[:top_k]

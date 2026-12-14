@@ -207,3 +207,52 @@ def test_humanizar_e_streaming_por_sentencas(tmp_path: Path) -> None:
     assert all(b is False for _, b in chamadas_tocar[:-1])
     assert chamadas_tocar[-1][1] is True
 
+
+def test_api_clap_e_roteamento_bloqueados_no_desktop_e_preservados_no_web(monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+    from core import e2ee_auth
+    from core.clap_detector import get_clap_detector
+    from core.skill_router import get_skill_router
+    import server
+
+    monkeypatch.setenv("FRYIVS_REQUIRE_E2EE_PASSWORD", "false")
+    e2ee_auth.reset_e2ee_state(lock_enforcement=False)
+    det = get_clap_detector()
+
+    try:
+        client = TestClient(server.app)
+
+        # Modo Desktop: /api/voice/clap permanece desativado e skill de palmas fica fora de /api/skills e SkillRouter
+        monkeypatch.setenv("FRYIVS_MODE", "desktop")
+        det.set_enabled(False)
+
+        r_get = client.get("/api/voice/clap")
+        assert r_get.status_code == 200
+        assert r_get.json()["enabled"] is False
+        assert r_get.json()["desktop_voice_only"] is True
+
+        r_enable = client.post("/api/voice/clap", json={"enabled": True})
+        assert r_enable.status_code == 400
+        assert det.status()["enabled"] is False
+
+        r_disable = client.post("/api/voice/clap", json={"enabled": False})
+        assert r_disable.status_code == 200
+        assert r_disable.json()["enabled"] is False
+
+        r_skills = client.get("/api/skills")
+        assert r_skills.status_code == 200
+        assert "configurar_ativacao_palmas" not in r_skills.json()["skills"]
+
+        routed = get_skill_router().search_relevant_skills("ativar duas palmas agora", top_k=5)
+        routed_names = [s.get("function", {}).get("name") for s in routed]
+        assert "configurar_ativacao_palmas" not in routed_names
+
+        # Modo Web (Railway): /api/voice/clap permanece funcional como antes
+        monkeypatch.setenv("FRYIVS_MODE", "web")
+        r_web = client.post("/api/voice/clap", json={"enabled": True})
+        assert r_web.status_code == 200
+        assert r_web.json()["enabled"] is True
+    finally:
+        det.set_enabled(False)
+        e2ee_auth.reset_e2ee_state(lock_enforcement=None)
+

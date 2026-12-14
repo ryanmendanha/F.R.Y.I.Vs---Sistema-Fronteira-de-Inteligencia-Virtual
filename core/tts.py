@@ -1,6 +1,6 @@
 """
 Módulo de Text-to-Speech Neural 2.0 para F.R.Y.I.Vs.
-- Voz principal: Microsoft Edge Neural TTS (fr-FR-VivienneMultilingualNeural) com prosódia ajustada.
+- Voz principal: Microsoft Edge Neural TTS (pt-BR-FranciscaNeural) com prosódia ajustada exclusivamente em português.
 - Humanizador prosódico e fonético PT-BR (pausas naturais, siglas, moedas, código/links).
 - Streaming por sentenças de baixa latência para reprodução local quase instantânea.
 - Fallback offline nativo do Windows (OneCore / SAPI5) quando sem internet.
@@ -36,8 +36,8 @@ DEFAULT_VOICE = "nova"
 TTS_MODEL = "tts-1"
 OPENAI_TTS_URL = "https://api.openai.com/v1/audio/speech"
 
-EDGE_TTS_VOICE = "fr-FR-VivienneMultilingualNeural"
-EDGE_TTS_VOICE_EN = "fr-FR-VivienneMultilingualNeural"
+EDGE_TTS_VOICE = "pt-BR-FranciscaNeural"
+EDGE_TTS_VOICE_EN = "pt-BR-FranciscaNeural"
 EDGE_TTS_RATE = "+4%"
 EDGE_TTS_PITCH = "+0Hz"
 EDGE_TTS_VOLUME = "+0%"
@@ -179,9 +179,17 @@ def _falar_openai(texto: str, output_path: str) -> str:
                 pass
 
 
+def _garantir_voz_portugues(voice_name: str, fallback: str = EDGE_TTS_VOICE) -> str:
+    """Garante que apenas vozes em português (`pt-*`) sejam usadas na síntese."""
+    v = (voice_name or "").strip()
+    if not v or not v.lower().startswith("pt-"):
+        return fallback
+    return v
+
+
 def _obter_parametros_edge() -> tuple[str, str, str, str, str]:
-    voice = os.getenv("EDGE_TTS_VOICE", EDGE_TTS_VOICE).strip() or EDGE_TTS_VOICE
-    voice_en = os.getenv("EDGE_TTS_VOICE_EN", EDGE_TTS_VOICE_EN).strip() or EDGE_TTS_VOICE_EN
+    voice = _garantir_voz_portugues(os.getenv("EDGE_TTS_VOICE", EDGE_TTS_VOICE), EDGE_TTS_VOICE)
+    voice_en = _garantir_voz_portugues(os.getenv("EDGE_TTS_VOICE_EN", EDGE_TTS_VOICE_EN), EDGE_TTS_VOICE_EN)
     rate = os.getenv("EDGE_TTS_RATE", EDGE_TTS_RATE).strip() or EDGE_TTS_RATE
     pitch = os.getenv("EDGE_TTS_PITCH", EDGE_TTS_PITCH).strip() or EDGE_TTS_PITCH
     volume = os.getenv("EDGE_TTS_VOLUME", EDGE_TTS_VOLUME).strip() or EDGE_TTS_VOLUME

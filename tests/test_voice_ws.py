@@ -80,7 +80,7 @@ def test_sintetizar_sentenca_bytes_in_memory(monkeypatch: pytest.MonkeyPatch) ->
 
     fake_edge = types.SimpleNamespace(Communicate=FakeCommunicate)
     monkeypatch.setitem(sys.modules, "edge_tts", fake_edge)
-    monkeypatch.setenv("EDGE_TTS_VOICE", "fr-FR-VivienneMultilingualNeural")
+    monkeypatch.setenv("EDGE_TTS_VOICE", "pt-BR-FranciscaNeural")
     monkeypatch.setenv("EDGE_TTS_RATE", "+6%")
     monkeypatch.setenv("EDGE_TTS_PITCH", "+1Hz")
 
@@ -89,12 +89,19 @@ def test_sintetizar_sentenca_bytes_in_memory(monkeypatch: pytest.MonkeyPatch) ->
     )
     assert raw_async == b"ID3CHUNK1CHUNK2MP3"
     assert len(captured) == 1
-    assert captured[0]["voice"] == "fr-FR-VivienneMultilingualNeural"
+    assert captured[0]["voice"] == "pt-BR-FranciscaNeural"
     assert captured[0]["rate"] == "+6%"
     assert captured[0]["pitch"] == "+1Hz"
     assert "Frayvis" in captured[0]["text"]
     assert "25 graus Celsius" in captured[0]["text"]
     assert "criptografia ponta a ponta" in captured[0]["text"]
+
+    # Vozes fora de português (ex.: fr-FR ou en-US) são bloqueadas para garantir fala apenas em pt-BR
+    monkeypatch.setenv("EDGE_TTS_VOICE", "fr-FR-VivienneMultilingualNeural")
+    monkeypatch.setenv("EDGE_TTS_VOICE_EN", "en-US-JennyNeural")
+    assert tts._obter_parametros_edge()[:2] == ("pt-BR-FranciscaNeural", "pt-BR-FranciscaNeural")
+    assert asyncio.run(tts.sintetizar_sentenca_bytes_async("Teste em português")) == b"ID3CHUNK1CHUNK2MP3"
+    assert captured[-1]["voice"] == "pt-BR-FranciscaNeural"
 
     raw_sync = tts.sintetizar_sentenca_bytes("Teste síncrono")
     assert raw_sync == b"ID3CHUNK1CHUNK2MP3"

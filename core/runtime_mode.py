@@ -120,7 +120,11 @@ def is_skill_allowed_in_mode(skill_name: str) -> bool:
 
 def filter_active_skill_schemas(schemas: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not is_web_mode():
-        return schemas
+        return [
+            s
+            for s in schemas
+            if str(s.get("function", {}).get("name", "")) != "configurar_ativacao_palmas"
+        ]
     return [
         s
         for s in schemas
