@@ -62,7 +62,7 @@ export const E2EELockGate: React.FC<E2EELockGateProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#02040a]/95 backdrop-blur-2xl p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#02040a]/95 backdrop-blur-2xl px-4 py-6 pt-safe pb-safe overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="e2ee-gate-title"
@@ -74,7 +74,7 @@ export const E2EELockGate: React.FC<E2EELockGateProps> = ({
       </div>
 
       {/* Card glassmorphism minimalista */}
-      <div className="relative w-full max-w-[390px] rounded-3xl border border-[#b86bff]/25 bg-[#050814]/88 shadow-[0_24px_80px_rgba(2,4,10,0.9),0_0_45px_rgba(184,107,255,0.16)] backdrop-blur-3xl px-7 py-8 text-slate-100">
+      <div className="relative w-full max-w-[390px] rounded-3xl border border-[#b86bff]/25 bg-[#050814]/88 shadow-[0_24px_80px_rgba(2,4,10,0.9),0_0_45px_rgba(184,107,255,0.16)] backdrop-blur-3xl px-5 py-6 sm:px-7 sm:py-8 text-slate-100">
         {/* Logo oficial centralizada com halo Lótus violeta */}
         <div className="flex flex-col items-center text-center mb-7">
           <div className="relative mb-5 flex items-center justify-center">
@@ -117,7 +117,7 @@ export const E2EELockGate: React.FC<E2EELockGateProps> = ({
                 if (error) setError("");
               }}
               placeholder="Digite sua senha"
-              className="w-full rounded-xl bg-white/[0.06] border border-white/15 focus:border-cyan-400/60 focus:bg-white/[0.08] focus:shadow-[0_0_0_3px_rgba(34,211,238,0.12)] pl-4 pr-11 py-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all disabled:opacity-50 [&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#081224] [&:-webkit-autofill]:[-webkit-text-fill-color:#f8fafc] [&:-webkit-autofill]:caret-slate-100"
+              className="w-full rounded-xl bg-white/[0.06] border border-white/15 focus:border-violet-400/60 focus:bg-white/[0.08] focus:shadow-[0_0_0_3px_rgba(184,107,255,0.14)] pl-4 pr-11 py-3 text-base sm:text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all disabled:opacity-50 [&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#081224] [&:-webkit-autofill]:[-webkit-text-fill-color:#f8fafc] [&:-webkit-autofill]:caret-slate-100"
             />
             <button
               type="button"

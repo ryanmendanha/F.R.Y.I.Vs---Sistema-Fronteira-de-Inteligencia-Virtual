@@ -115,7 +115,7 @@ export const CommandRail: React.FC<CommandRailProps> = ({
   return (
     <aside
       aria-label="Barra de comando principal"
-      className="h-full w-16 shrink-0 z-30 flex flex-col items-center justify-between py-4 bg-[#080c16]/94 border-r border-white/10 backdrop-blur-2xl select-none"
+      className="hidden md:flex h-full w-16 shrink-0 z-30 flex-col items-center justify-between py-4 bg-[#080c16]/94 border-r border-white/10 backdrop-blur-2xl select-none"
     >
       {/* Topo: Identidade F.R.Y.I.Vs */}
       <div className="flex flex-col items-center gap-3">

@@ -214,8 +214,12 @@ export const AgentsControlPanel: FC<AgentsControlPanelProps> = ({
   officeCommand,
   agentEventSeq,
 }) => {
-  const [viewMode, setViewMode] = useState<"office3d" | "list">("office3d");
-  const [officeSidebarOpen, setOfficeSidebarOpen] = useState(true);
+  const [viewMode, setViewMode] = useState<"office3d" | "list">(() =>
+    typeof window !== "undefined" && window.innerWidth < 768 ? "list" : "office3d",
+  );
+  const [officeSidebarOpen, setOfficeSidebarOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true,
+  );
   const [celebrationSignal, setCelebrationSignal] = useState(0);
 
   const [statusData, setStatusData] = useState<AgentsStatusResponse | null>(null);
@@ -627,8 +631,8 @@ export const AgentsControlPanel: FC<AgentsControlPanelProps> = ({
       aria-modal="true"
       aria-labelledby="agents-control-panel-title"
     >
-      {/* Top Bar Minimalista */}
-      <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-white/10 bg-[#050c1d]/95 shrink-0">
+      {/* Top Bar Minimalista com safe-area para mobile */}
+      <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 pt-[calc(0.625rem+env(safe-area-inset-top,0px))] pb-2.5 border-b border-white/10 bg-[#050c1d]/95 shrink-0">
         <div className="flex items-center gap-2.5">
           <Icons8Icon name="bot" className="w-4 h-4 text-cyan-300" />
           <h2

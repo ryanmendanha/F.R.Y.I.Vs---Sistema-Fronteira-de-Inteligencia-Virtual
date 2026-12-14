@@ -249,7 +249,8 @@ export interface LotusSceneHandle {
 
 export function createLotusScene(canvas: HTMLCanvasElement, width: number, height: number): LotusSceneHandle {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const isTouch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 2));
   renderer.setClearColor(0x02040a, 1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.82;
@@ -262,8 +263,9 @@ export function createLotusScene(canvas: HTMLCanvasElement, width: number, heigh
     const safeH = Math.max(10, h);
     renderer.setSize(safeW, safeH, false);
     camera.aspect = safeW / safeH;
-    camera.position.set(0, 0.72, camera.aspect < 0.9 ? 11.4 : 9.6);
-    camera.lookAt(0, 0.55, 0);
+    const isPortraitMobile = camera.aspect < 0.72;
+    camera.position.set(0, isPortraitMobile ? 0.65 : 0.72, isPortraitMobile ? 11.8 : camera.aspect < 0.9 ? 11.0 : 9.6);
+    camera.lookAt(0, isPortraitMobile ? 0.42 : 0.55, 0);
     camera.updateProjectionMatrix();
   };
   applyCameraSize(width, height);

@@ -7,6 +7,8 @@ import { E2EELockGate } from "@/components/E2EELockGate";
 import { LotusIntroOverlay } from "@/components/LotusIntroOverlay";
 import { AgentsControlPanel } from "@/components/AgentsControlPanel";
 import { CommandRail, type GradientModeOption } from "@/components/CommandRail";
+import { MobileNavBar } from "@/components/MobileNavBar";
+import { MobileSystemSheet } from "@/components/MobileSystemSheet";
 import { KnowledgeBaseDrawer } from "@/components/KnowledgeBaseDrawer";
 import { FormattedText } from "@/components/FormattedText";
 import {
@@ -239,8 +241,9 @@ export default function App() {
     } catch {}
   };
 
-  // Menu unificado Motor + Perfil no Top HUD
+  // Menu unificado Motor + Perfil no Top HUD e Sheet Mobile
   const [enginePopoverOpen, setEnginePopoverOpen] = useState(false);
+  const [mobileSystemOpen, setMobileSystemOpen] = useState(false);
   const enginePopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1287,15 +1290,15 @@ export default function App() {
 
       {/* 2. Palco Central 3D + Top HUD Minimalista */}
       <main className="flex-1 min-w-0 relative flex flex-col items-center justify-center z-10 overflow-hidden">
-        {/* Top HUD enxuto em 3 zonas com altura uniforme (h-9) */}
-        <header className="absolute top-0 inset-x-0 z-30 flex items-center justify-between gap-3 px-5 py-4 pointer-events-none">
-          {/* Esquerda: Wordmark + Conexão */}
-          <div className="flex items-center gap-3 min-w-0 pointer-events-auto">
+        {/* Top HUD enxuto em 3 zonas com altura uniforme (h-9) + modo mobile limpo */}
+        <header className="absolute top-0 inset-x-0 z-30 flex items-center justify-between gap-2.5 px-4 sm:px-5 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 sm:py-4 pointer-events-none">
+          {/* Esquerda: Wordmark + Conexão (+ estado resumido em mobile) */}
+          <div className="flex items-center gap-2.5 min-w-0 pointer-events-auto">
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-2">
                 <h1
                   title="F.R.Y.I.Vs — Sistema Fronteira de Inteligência Virtual"
-                  className="text-sm font-bold tracking-[0.26em] text-[#e8edf5] leading-none whitespace-nowrap"
+                  className="text-sm font-bold tracking-[0.24em] text-[#e8edf5] leading-none whitespace-nowrap"
                 >
                   F.R.Y.I.Vs
                 </h1>
@@ -1305,6 +1308,16 @@ export default function App() {
                     wsConnected ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]" : "bg-red-400"
                   }`}
                 />
+                <span className="md:hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[10px] font-mono text-slate-300 whitespace-nowrap">
+                  <span className={`w-1.5 h-1.5 rounded-full ${stateDotColors[aiState]}`} />
+                  {aiState === "idle"
+                    ? "Pronto"
+                    : aiState === "listening"
+                      ? "Ouvindo"
+                      : aiState === "thinking"
+                        ? "Pensando"
+                        : "Falando"}
+                </span>
               </div>
               <p className="hidden 2xl:block text-[9.5px] uppercase tracking-[0.22em] text-slate-400 font-mono mt-1 whitespace-nowrap">
                 SISTEMA FRONTEIRA DE INTELIGÊNCIA <span className="text-violet-300 font-semibold">VIRTUAL</span>
@@ -1312,7 +1325,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Centro: Pílula de Estado Cognitivo */}
+          {/* Centro: Pílula de Estado Cognitivo (Tablet/Desktop) */}
           <div className="hidden md:inline-flex items-center gap-2 h-9 px-4 rounded-full border border-white/10 bg-[#0b101e]/85 backdrop-blur-xl shrink-0">
             <span className={`w-2 h-2 rounded-full ${stateDotColors[aiState]}`} />
             <span className="text-[11px] uppercase tracking-[0.2em] font-mono font-semibold text-[#e8edf5] whitespace-nowrap">
@@ -1320,9 +1333,19 @@ export default function App() {
             </span>
           </div>
 
-          {/* Direita: Seletor Unificado (Motor + Perfil) + Agentes + E2EE */}
+          {/* Direita: Botão único Sistema (Mobile) | Cluster Completo (Tablet/Desktop) */}
           <div className="flex items-center gap-2 shrink-0 pointer-events-auto">
-            <div ref={enginePopoverRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setMobileSystemOpen(true)}
+              aria-label="Abrir configurações do sistema e motor"
+              className="md:hidden inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-[#0b101e]/90 border border-white/12 text-[#e8edf5] text-[11px] font-mono cursor-pointer backdrop-blur-xl"
+            >
+              <Icons8Icon name="sliders" size={14} className="text-violet-300" />
+              <span>Sistema</span>
+            </button>
+
+            <div ref={enginePopoverRef} className="hidden md:block relative">
               <button
                 type="button"
                 onClick={() => setEnginePopoverOpen((v) => !v)}
@@ -1423,7 +1446,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAgentsPanelOpen(true)}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-cyan-500/14 hover:bg-cyan-500/24 border border-cyan-400/35 text-cyan-200 text-[11px] font-mono font-semibold transition-all cursor-pointer backdrop-blur-xl whitespace-nowrap shrink-0"
+              className="hidden md:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-cyan-500/14 hover:bg-cyan-500/24 border border-cyan-400/35 text-cyan-200 text-[11px] font-mono font-semibold transition-all cursor-pointer backdrop-blur-xl whitespace-nowrap shrink-0"
             >
               <Icons8Icon name="bot" size={14} className="text-cyan-300" />
               <span className="hidden sm:inline">Agentes</span>
@@ -1469,15 +1492,15 @@ export default function App() {
           )}
         </div>
 
-        {/* Dock Flutuante de Voz (simétrico; Parar entra sob demanda em thinking/speaking) */}
-        <div className="absolute bottom-6 z-20 flex flex-col items-center gap-2.5 px-4">
+        {/* Dock Flutuante de Voz (simétrico; folga acima da MobileNavBar em < md) */}
+        <div className="absolute bottom-[calc(78px+env(safe-area-inset-bottom,0px))] md:bottom-6 z-20 flex flex-col items-center gap-2.5 px-4 max-w-full">
           <div className="inline-flex items-center justify-center gap-2.5 px-3 py-2 rounded-full bg-[#0c1222]/88 border border-white/12 backdrop-blur-2xl shadow-[0_14px_40px_rgba(0,0,0,0.72)]">
             <button
               type="button"
               onClick={toggleMicMute}
               title={micMuted ? "Reativar microfone e voz" : "Mutar microfone e saída de voz"}
               aria-label={micMuted ? "Reativar microfone" : "Mutar microfone"}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer border ${
+              className={`w-11 h-11 md:w-10 md:h-10 rounded-full flex items-center justify-center transition-all cursor-pointer border ${
                 micMuted
                   ? "bg-red-600/85 border-red-400/60 text-white shadow-[0_0_18px_rgba(239,68,68,0.45)]"
                   : "bg-white/[0.04] border-white/10 text-slate-400 hover:text-red-300 hover:border-red-400/35"
@@ -1498,7 +1521,7 @@ export default function App() {
                     ? "Ouvindo... clique para encerrar"
                     : "Falar com a F.R.Y.I.Vs"
               }
-              className={`relative w-13 h-13 rounded-full flex items-center justify-center transition-all cursor-pointer border ${
+              className={`relative w-14 h-14 md:w-13 md:h-13 rounded-full flex items-center justify-center transition-all cursor-pointer border ${
                 aiState === "thinking"
                   ? "bg-white/5 border-white/8 opacity-45 cursor-not-allowed"
                   : aiState === "listening"
@@ -1602,28 +1625,28 @@ export default function App() {
         </div>
       </main>
 
-      {/* Backdrop mobile/tablet quando Terminal Neural abre como drawer */}
+      {/* Backdrop tablet quando Terminal Neural abre como drawer lateral */}
       {chatOpen && !isFullScreenOrb && (
         <div
           aria-hidden="true"
           onClick={() => setChatOpen(false)}
-          className="lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-xs"
+          className="hidden md:block lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-xs"
         />
       )}
 
-      {/* 3. Terminal de Diálogo Rico (Split-Pane responsivo >= lg; Drawer overlay < lg) */}
+      {/* 3. Terminal de Diálogo Rico (Tela cheia < md; Drawer md..lg; Split-Pane >= lg) */}
       <section
         aria-label="Terminal de Diálogo"
-        className={`h-full flex flex-col border-l border-white/10 bg-[#080c16]/96 backdrop-blur-3xl transition-all duration-300 ease-out overflow-hidden ${
+        className={`h-full flex flex-col border-l border-white/10 bg-[#080c16]/98 backdrop-blur-3xl transition-all duration-300 ease-out overflow-hidden ${
           chatOpen && !isFullScreenOrb
-            ? "fixed inset-y-0 right-0 z-40 w-[min(92vw,420px)] lg:static lg:z-20 lg:w-[clamp(340px,30vw,420px)] lg:shrink-0 opacity-100"
+            ? "fixed inset-0 z-40 w-full md:inset-y-0 md:right-0 md:left-auto md:w-[min(86vw,420px)] lg:static lg:z-20 lg:w-[clamp(340px,30vw,420px)] lg:shrink-0 opacity-100"
             : "w-0 border-l-0 opacity-0 pointer-events-none"
         }`}
       >
         {chatOpen && !isFullScreenOrb && (
           <div className="flex flex-col h-full min-h-0 w-full">
-            {/* Header enxuto do Chat */}
-            <div className="shrink-0 flex items-center justify-between px-5 py-3.5 border-b border-white/8 bg-[#0c1220]/90">
+            {/* Header enxuto do Chat com safe-area no topo em mobile */}
+            <div className="shrink-0 flex items-center justify-between px-4 sm:px-5 pt-[calc(0.85rem+env(safe-area-inset-top,0px))] md:pt-3.5 pb-3.5 border-b border-white/8 bg-[#0c1220]/90">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Icons8Icon name="message" size={16} className="text-violet-300 shrink-0" />
                 <div className="min-w-0">
@@ -1878,8 +1901,8 @@ export default function App() {
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Composer (raios concêntricos: rounded-2xl externo + p-2 + rounded-xl interno) */}
-            <div className="shrink-0 p-4 pt-3 border-t border-white/8 bg-[#0c1220]/85">
+            {/* Composer (raios concêntricos + safe-area inferior em mobile) */}
+            <div className="shrink-0 p-3.5 sm:p-4 pt-3 pb-[calc(0.85rem+env(safe-area-inset-bottom,0px))] md:pb-4 border-t border-white/8 bg-[#0c1220]/85">
               <input
                 ref={fileUploadInputRef}
                 type="file"
@@ -1940,6 +1963,59 @@ export default function App() {
           </div>
         )}
       </section>
+
+      {/* Navegação Inferior Mobile (zona do polegar, apenas < md) */}
+      {!isFullScreenOrb && e2eeUnlocked && !showLotusIntro && !chatOpen && (
+        <MobileNavBar
+          chatOpen={chatOpen}
+          agentsOpen={agentsPanelOpen}
+          kbOpen={kbDrawerOpen}
+          agentsBadgeCount={agentsBadgeCount}
+          kbChunksCount={kbChunksCount}
+          messagesCount={messages.length}
+          onSelectCore={() => {
+            setChatOpen(false);
+            setAgentsPanelOpen(false);
+            setKbDrawerOpen(false);
+          }}
+          onSelectChat={() => {
+            setAgentsPanelOpen(false);
+            setKbDrawerOpen(false);
+            setChatOpen(true);
+          }}
+          onSelectAgents={() => {
+            setChatOpen(false);
+            setKbDrawerOpen(false);
+            setAgentsPanelOpen(true);
+          }}
+          onSelectKB={() => {
+            setChatOpen(false);
+            setAgentsPanelOpen(false);
+            setKbDrawerOpen(true);
+          }}
+        />
+      )}
+
+      {/* Bottom Sheet Mobile: Motor, Perfil, Visual e E2EE */}
+      <MobileSystemSheet
+        isOpen={mobileSystemOpen}
+        onClose={() => setMobileSystemOpen(false)}
+        engineProvider={engineProvider}
+        engineOptions={ENGINE_OPTIONS}
+        onEngineChange={(id) => {
+          handleEngineChange(id as "hybrid" | "gemini" | "ollama");
+        }}
+        modelProfile={modelProfile}
+        profileOptions={MODEL_PROFILES_CONFIG}
+        onProfileChange={(id) => {
+          handleProfileChange(id as "fryvis_beta" | "fryvis_1.0" | "fryvis_recursive");
+        }}
+        orbModel={orbModel}
+        onOrbModelChange={handleOrbModelChange}
+        e2eeRequired={e2eeRequired}
+        e2eeUnlocked={e2eeUnlocked}
+        onLockAI={handleLockAI}
+      />
 
       {/* Drawers Modulares: Esquadrão de 4 Agentes & Base de Conhecimento */}
       <AgentsControlPanel
