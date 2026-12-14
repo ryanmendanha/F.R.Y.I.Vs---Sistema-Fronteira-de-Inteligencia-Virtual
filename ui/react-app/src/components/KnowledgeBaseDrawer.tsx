@@ -254,7 +254,7 @@ export const KnowledgeBaseDrawer: React.FC<KnowledgeBaseDrawerProps> = ({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Consultar o que a F.R.Y.I.Vs sabe na Base de Conhecimento..."
-                  className="w-full rounded-xl bg-black/55 border border-white/12 focus:border-emerald-400/55 pl-9 pr-3.5 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
+                  className="w-full rounded-xl bg-black/55 border border-white/12 focus:border-emerald-400/55 pl-9 pr-3.5 py-2.5 text-[16px] sm:text-xs text-white placeholder-slate-500 outline-none transition-all"
                 />
               </div>
               <button

@@ -318,11 +318,7 @@ export const AIOrb: React.FC<AIOrbProps> = ({
         audioLevel={audioLevel}
         muted={muted}
         className={`w-full h-full bg-[#02040a] ${className}`}
-        style={{
-          minHeight: "250px",
-          minWidth: "250px",
-          ...style,
-        }}
+        style={style}
       />
     );
   }

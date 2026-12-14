@@ -253,7 +253,7 @@ export const CommandRail: React.FC<CommandRailProps> = ({
             </button>
 
             {toolsMenuOpen && (
-              <div className="absolute left-14 top-0 w-64 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-[#10182b]/98 border border-white/14 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-3xl p-4 space-y-3.5 z-50">
+              <div className="fixed left-[72px] top-16 w-64 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl bg-[#10182b]/98 border border-white/14 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-3xl p-4 space-y-3.5 z-50">
                 <div className="space-y-1.5">
                   <p className="text-[10px] font-mono uppercase tracking-widest text-violet-300 font-semibold">
                     Geometria Visual

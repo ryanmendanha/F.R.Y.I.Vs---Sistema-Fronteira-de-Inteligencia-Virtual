@@ -73,7 +73,7 @@ export const MobileNavBar: React.FC<MobileNavBarProps> = ({
   return (
     <nav
       aria-label="Navegação principal mobile"
-      className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-white/10 bg-[#080c16]/96 backdrop-blur-2xl pb-safe"
+      className="md:hidden shrink-0 relative z-30 border-t border-white/10 bg-[#080c16]/96 backdrop-blur-2xl pb-safe"
     >
       <div className="grid grid-cols-4 h-16 px-2">
         {items.map((item) => (

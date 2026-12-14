@@ -147,7 +147,7 @@ export const LotusStage: React.FC<LotusStageProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative overflow-hidden bg-[#02040a] ${className}`}
+      className={`lotus-stage-container relative overflow-hidden bg-[#02040a] ${className}`}
       style={style}
     >
       <canvas
@@ -164,11 +164,9 @@ export const LotusStage: React.FC<LotusStageProps> = ({
           className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
         >
           <div
-            className="relative mix-blend-screen transition-transform duration-300 ease-out"
+            className="lotus-mandala-frame relative mix-blend-screen transition-transform duration-300 ease-out"
             style={{
-              width: "min(82vmin, 640px)",
-              height: "min(82vmin, 640px)",
-              transform: `translate3d(${parallax.x}px, ${parallax.y - 24}px, 0)`,
+              transform: `translate3d(${parallax.x}px, ${parallax.y - 8}px, 0)`,
               opacity: muted ? 0.18 : mandalaOpacity,
               transition: "opacity 500ms cubic-bezier(0.23, 1, 0.32, 1), transform 300ms ease-out",
             }}

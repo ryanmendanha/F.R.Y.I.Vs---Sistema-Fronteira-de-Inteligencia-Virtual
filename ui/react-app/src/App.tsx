@@ -1226,7 +1226,7 @@ export default function App() {
     aiState === "speaking" ? Math.round(30 + audioLevel * 36) : isWebMode && clapFlash ? 42 : 28;
 
   return (
-    <div className="w-screen h-dvh flex overflow-hidden bg-[#02050b] text-slate-200 font-sans selection:bg-cyan-500/30">
+    <div className="w-full h-dvh flex overflow-hidden bg-[#02040a] text-[#e8edf5] font-sans selection:bg-violet-500/30">
       <audio ref={audioRef} className="hidden" preload="auto" />
 
       {/* Camada Spell UI AnimatedGradient (oculta no modo Lótus 3D para manter contraste limpo) */}
@@ -1288,10 +1288,10 @@ export default function App() {
         />
       )}
 
-      {/* 2. Palco Central 3D + Top HUD Minimalista */}
-      <main className="flex-1 min-w-0 relative flex flex-col items-center justify-center z-10 overflow-hidden">
-        {/* Top HUD enxuto em 3 zonas com altura uniforme (h-9) + modo mobile limpo */}
-        <header className="absolute top-0 inset-x-0 z-30 flex items-center justify-between gap-2.5 px-4 sm:px-5 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 sm:py-4 pointer-events-none">
+      {/* 2. Palco Central 3D em Fluxo Flex Real (Header -> Palco Lótus -> Dock -> MobileNavBar) */}
+      <main className="flex-1 min-w-0 h-full min-h-0 relative flex flex-col z-10 overflow-hidden">
+        {/* Faixa 1: Top HUD enxuto em fluxo real (nunca sobrepõe a Lótus) */}
+        <header className="shrink-0 relative z-30 flex items-center justify-between gap-2.5 px-4 sm:px-5 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-2.5 sm:py-3.5">
           {/* Esquerda: Wordmark + Conexão (+ estado resumido em mobile) */}
           <div className="flex items-center gap-2.5 min-w-0 pointer-events-auto">
             <div className="flex flex-col min-w-0">
@@ -1479,8 +1479,8 @@ export default function App() {
           </div>
         </header>
 
-        {/* Orbe 3D Central (WebGL único: montado só quando destravado e sem intro/escritório 3D) */}
-        <div className="w-full h-full flex items-center justify-center relative">
+        {/* Faixa 2: Palco Lótus 3D + Mandala (Container Query cqmin garante enquadramento sem cortes) */}
+        <div className="flex-1 min-h-0 w-full relative overflow-hidden">
           {!agentsPanelOpen && e2eeUnlocked && !showLotusIntro && (
             <AIOrb
               model={orbModel}
@@ -1492,8 +1492,8 @@ export default function App() {
           )}
         </div>
 
-        {/* Dock Flutuante de Voz (simétrico; folga acima da MobileNavBar em < md) */}
-        <div className="absolute bottom-[calc(78px+env(safe-area-inset-bottom,0px))] md:bottom-6 z-20 flex flex-col items-center gap-2.5 px-4 max-w-full">
+        {/* Faixa 3: Dock Flutuante de Voz em fluxo real (nunca colide com a Lótus nem com a MobileNavBar) */}
+        <div className="shrink-0 relative z-20 flex flex-col items-center gap-2 px-4 pt-2 pb-4 md:pb-6 max-w-full">
           <div className="inline-flex items-center justify-center gap-2.5 px-3 py-2 rounded-full bg-[#0c1222]/88 border border-white/12 backdrop-blur-2xl shadow-[0_14px_40px_rgba(0,0,0,0.72)]">
             <button
               type="button"
@@ -1547,7 +1547,7 @@ export default function App() {
                     : "Ativar despertar por 2 palmas no navegador (sem ficar ouvindo fala)"
                 }
                 aria-label="Alternar ativação por duas palmas"
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer border ${
+                className={`w-11 h-11 md:w-10 md:h-10 rounded-full flex items-center justify-center transition-all cursor-pointer border ${
                   clapFlash
                     ? "bg-emerald-400 border-emerald-200 text-slate-950 scale-110 shadow-[0_0_22px_rgba(52,211,153,0.75)]"
                     : webClapActive
@@ -1565,7 +1565,7 @@ export default function App() {
                 onClick={pararComandoAtivo}
                 title="Interromper resposta/execução atual"
                 aria-label="Parar comando atual"
-                className="w-10 h-10 rounded-full flex items-center justify-center border bg-red-500/25 hover:bg-red-500/40 border-red-400/50 text-red-200 cursor-pointer transition-all"
+                className="w-11 h-11 md:w-10 md:h-10 rounded-full flex items-center justify-center border bg-red-500/25 hover:bg-red-500/40 border-red-400/50 text-red-200 cursor-pointer transition-all"
               >
                 <Icons8Icon name="close" className="w-4 h-4" />
               </button>
@@ -1575,7 +1575,7 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className={`inline-flex items-center gap-1.5 text-[11px] font-mono ${
+            className={`inline-flex items-center justify-center gap-1.5 text-[11px] font-mono text-center max-w-[92vw] leading-snug ${
               !isWebMode && !wsConnected
                 ? "text-amber-200 bg-red-500/18 border border-amber-400/45 px-3 py-1 rounded-full"
                 : "text-slate-300"
@@ -1623,6 +1623,38 @@ export default function App() {
             </span>
           </div>
         </div>
+
+        {/* Faixa 4: Navegação Inferior Mobile em fluxo real (apenas < md) */}
+        {!isFullScreenOrb && e2eeUnlocked && !showLotusIntro && !chatOpen && (
+          <MobileNavBar
+            chatOpen={chatOpen}
+            agentsOpen={agentsPanelOpen}
+            kbOpen={kbDrawerOpen}
+            agentsBadgeCount={agentsBadgeCount}
+            kbChunksCount={kbChunksCount}
+            messagesCount={messages.length}
+            onSelectCore={() => {
+              setChatOpen(false);
+              setAgentsPanelOpen(false);
+              setKbDrawerOpen(false);
+            }}
+            onSelectChat={() => {
+              setAgentsPanelOpen(false);
+              setKbDrawerOpen(false);
+              setChatOpen(true);
+            }}
+            onSelectAgents={() => {
+              setChatOpen(false);
+              setKbDrawerOpen(false);
+              setAgentsPanelOpen(true);
+            }}
+            onSelectKB={() => {
+              setChatOpen(false);
+              setAgentsPanelOpen(false);
+              setKbDrawerOpen(true);
+            }}
+          />
+        )}
       </main>
 
       {/* Backdrop tablet quando Terminal Neural abre como drawer lateral */}
@@ -1634,16 +1666,12 @@ export default function App() {
         />
       )}
 
-      {/* 3. Terminal de Diálogo Rico (Tela cheia < md; Drawer md..lg; Split-Pane >= lg) */}
-      <section
-        aria-label="Terminal de Diálogo"
-        className={`h-full flex flex-col border-l border-white/10 bg-[#080c16]/98 backdrop-blur-3xl transition-all duration-300 ease-out overflow-hidden ${
-          chatOpen && !isFullScreenOrb
-            ? "fixed inset-0 z-40 w-full md:inset-y-0 md:right-0 md:left-auto md:w-[min(86vw,420px)] lg:static lg:z-20 lg:w-[clamp(340px,30vw,420px)] lg:shrink-0 opacity-100"
-            : "w-0 border-l-0 opacity-0 pointer-events-none"
-        }`}
-      >
-        {chatOpen && !isFullScreenOrb && (
+      {/* 3. Terminal de Diálogo Rico (Tela cheia < md; Drawer md..lg; Split-Pane >= lg — sem transition-all bugado) */}
+      {chatOpen && !isFullScreenOrb && (
+        <section
+          aria-label="Terminal de Diálogo"
+          className="fixed inset-0 z-40 w-full md:inset-y-0 md:right-0 md:left-auto md:w-[min(86vw,420px)] lg:static lg:z-20 lg:w-[clamp(340px,31vw,420px)] lg:shrink-0 h-full min-h-0 flex flex-col border-l border-white/10 bg-[#080c16]/98 backdrop-blur-3xl overflow-hidden"
+        >
           <div className="flex flex-col h-full min-h-0 w-full">
             {/* Header enxuto do Chat com safe-area no topo em mobile */}
             <div className="shrink-0 flex items-center justify-between px-4 sm:px-5 pt-[calc(0.85rem+env(safe-area-inset-top,0px))] md:pt-3.5 pb-3.5 border-b border-white/8 bg-[#0c1220]/90">
@@ -1686,10 +1714,11 @@ export default function App() {
                   type="button"
                   onClick={() => setChatOpen(false)}
                   title="Recolher painel de diálogo"
-                  aria-label="Recolher painel de diálogo"
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/6 transition-colors cursor-pointer"
+                  aria-label="Fechar Terminal de Diálogo"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-300 hover:text-white bg-white/[0.05] hover:bg-white/10 border border-white/10 transition-colors cursor-pointer"
                 >
-                  <Icons8Icon name="chevron-right" size={15} />
+                  <Icons8Icon name="close" size={16} className="md:hidden" />
+                  <Icons8Icon name="chevron-right" size={16} className="hidden md:block" />
                 </button>
               </div>
             </div>
@@ -1697,7 +1726,7 @@ export default function App() {
             {/* Área de Mensagens (min-h-0 garante scroll interno limpo em flexbox) */}
             <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
               {messages.length === 0 ? (
-                <div className="h-full flex flex-col justify-center gap-5 py-4">
+                <div className="min-h-full flex flex-col justify-start sm:justify-center gap-4 py-2">
                   <div className="relative overflow-hidden rounded-2xl border border-cyan-400/20 p-5 flex flex-col items-center text-center gap-2.5">
                     {gradientMode !== "off" && (
                       <AnimatedGradient
@@ -1947,7 +1976,7 @@ export default function App() {
                   rows={1}
                   autoComplete="off"
                   spellCheck={false}
-                  className="flex-1 bg-transparent border-0 outline-none resize-none py-1.5 text-[13px] leading-relaxed text-white placeholder-slate-500 font-sans max-h-32 min-h-[36px] overflow-y-auto"
+                  className="flex-1 bg-transparent border-0 outline-none resize-none py-1.5 text-[16px] md:text-[13px] leading-relaxed text-white placeholder-slate-500 font-sans max-h-32 min-h-[36px] overflow-y-auto"
                 />
                 <button
                   type="submit"
@@ -1961,39 +1990,7 @@ export default function App() {
               </form>
             </div>
           </div>
-        )}
-      </section>
-
-      {/* Navegação Inferior Mobile (zona do polegar, apenas < md) */}
-      {!isFullScreenOrb && e2eeUnlocked && !showLotusIntro && !chatOpen && (
-        <MobileNavBar
-          chatOpen={chatOpen}
-          agentsOpen={agentsPanelOpen}
-          kbOpen={kbDrawerOpen}
-          agentsBadgeCount={agentsBadgeCount}
-          kbChunksCount={kbChunksCount}
-          messagesCount={messages.length}
-          onSelectCore={() => {
-            setChatOpen(false);
-            setAgentsPanelOpen(false);
-            setKbDrawerOpen(false);
-          }}
-          onSelectChat={() => {
-            setAgentsPanelOpen(false);
-            setKbDrawerOpen(false);
-            setChatOpen(true);
-          }}
-          onSelectAgents={() => {
-            setChatOpen(false);
-            setKbDrawerOpen(false);
-            setAgentsPanelOpen(true);
-          }}
-          onSelectKB={() => {
-            setChatOpen(false);
-            setAgentsPanelOpen(false);
-            setKbDrawerOpen(true);
-          }}
-        />
+        </section>
       )}
 
       {/* Bottom Sheet Mobile: Motor, Perfil, Visual e E2EE */}

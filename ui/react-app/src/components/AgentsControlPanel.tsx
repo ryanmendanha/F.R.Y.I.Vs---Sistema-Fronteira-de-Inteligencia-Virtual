@@ -624,6 +624,133 @@ export const AgentsControlPanel: FC<AgentsControlPanelProps> = ({
     );
   };
 
+  const renderAgentSelectorButtons = () =>
+    profiles.map((prof) => {
+      const meta = getProfileMeta(prof.name);
+      const isSelected = selectedProfile === prof.name;
+      const activeJob = jobs.some(
+        (j) =>
+          j.profile === prof.name &&
+          (j.status === "running" || j.status === "queued"),
+      );
+      const readyCount = jobs.filter(
+        (j) =>
+          j.profile === prof.name &&
+          j.status === "completed" &&
+          j.kb_status !== "indexed",
+      ).length;
+
+      return (
+        <button
+          key={prof.name}
+          type="button"
+          onClick={() => handleSelectAgent(prof.name)}
+          className={`inline-flex items-center gap-2 px-3 py-2 sm:py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+            isSelected
+              ? `${meta.selectedBorder} text-white`
+              : "border-transparent text-slate-300 hover:bg-white/6 hover:text-white"
+          }`}
+        >
+          <Icons8Icon name={meta.icon} className={`w-3.5 h-3.5 ${meta.accentText}`} />
+          <span>{SHORT_LABELS[prof.name]}</span>
+          {activeJob ? (
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+          ) : readyCount > 0 ? (
+            <span className="min-w-[16px] h-4 px-1 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-mono font-bold flex items-center justify-center">
+              {readyCount}
+            </span>
+          ) : null}
+        </button>
+      );
+    });
+
+  const renderMissionForm = () => (
+    <form onSubmit={handleDelegate} className="flex items-center gap-1.5">
+      <input
+        type="text"
+        value={taskInput}
+        onChange={(e) => setTaskInput(e.target.value)}
+        placeholder={`Missão para ${SHORT_LABELS[selectedProfile]}...`}
+        disabled={submitting}
+        className="flex-1 min-w-0 rounded-xl bg-black/65 border border-white/12 focus:border-cyan-400/60 px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 outline-none"
+      />
+      <button
+        type="button"
+        onClick={() => setContextTainted((v) => !v)}
+        title={
+          contextTainted
+            ? "Contexto externo ativo (exigirá aprovação Tier 3)"
+            : "Marcar contexto externo"
+        }
+        className={`w-10 h-10 sm:w-9 sm:h-9 shrink-0 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
+          contextTainted
+            ? "bg-amber-500/22 border-amber-400/50 text-amber-200"
+            : "bg-white/[0.03] border-white/10 text-slate-500 hover:text-slate-300"
+        }`}
+      >
+        <Icons8Icon name="alert-triangle" className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+      </button>
+      <button
+        type="submit"
+        disabled={!taskInput.trim() || submitting}
+        className="w-10 h-10 sm:w-9 sm:h-9 shrink-0 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold flex items-center justify-center transition-all cursor-pointer disabled:opacity-40"
+        title="Enviar missão"
+      >
+        {submitting ? (
+          <Icons8Icon name="loader" className="w-4 h-4 animate-spin" />
+        ) : (
+          <Icons8Icon name="send" className="w-4 h-4" />
+        )}
+      </button>
+    </form>
+  );
+
+  const renderAlertsAndApprovals = () => (
+    <>
+      {error && (
+        <div className="rounded-lg bg-red-500/12 border border-red-400/35 px-3 py-2 text-xs text-red-200 flex items-center gap-2">
+          <Icons8Icon name="shield-alert" className="w-3.5 h-3.5 text-red-400 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {pendingApprovals.map((item) => {
+        const busy = Boolean(busyApprovalIds[item.approval_id]);
+        return (
+          <div
+            key={item.approval_id}
+            className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 space-y-2"
+          >
+            <p className="text-xs font-semibold text-amber-100">Tier 3 · {item.tool}</p>
+            <div className="flex justify-end gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleApprovalDecision(item.approval_id, false)}
+                className="px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-red-500/20 border border-red-400/40 text-red-200 text-xs sm:text-[11px] cursor-pointer"
+              >
+                Negar
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleApprovalDecision(item.approval_id, true)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-emerald-500/25 border border-emerald-400/45 text-emerald-100 text-xs sm:text-[11px] font-semibold cursor-pointer"
+              >
+                {busy ? (
+                  <Icons8Icon name="loader" className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Icons8Icon name="check" className="w-3 h-3" />
+                )}
+                Aprovar
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col bg-[#030711]/96 text-slate-200 backdrop-blur-2xl"
@@ -734,60 +861,23 @@ export const AgentsControlPanel: FC<AgentsControlPanelProps> = ({
             )}
 
             {/* Dock Inferior de 1 Linha (Sem descrições longas) */}
-            <div className="absolute bottom-3.5 inset-x-4 z-20 flex justify-center pointer-events-none">
-              <div className="inline-flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#050b18]/88 border border-white/12 backdrop-blur-2xl pointer-events-auto flex-wrap justify-center">
-                {profiles.map((prof) => {
-                  const meta = getProfileMeta(prof.name);
-                  const isSelected = selectedProfile === prof.name;
-                  const activeJob = jobs.some(
-                    (j) =>
-                      j.profile === prof.name &&
-                      (j.status === "running" || j.status === "queued"),
-                  );
-                  const readyCount = jobs.filter(
-                    (j) =>
-                      j.profile === prof.name &&
-                      j.status === "completed" &&
-                      j.kb_status !== "indexed",
-                  ).length;
-
-                  return (
-                    <button
-                      key={prof.name}
-                      type="button"
-                      onClick={() => handleSelectAgent(prof.name)}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                        isSelected
-                          ? `${meta.selectedBorder} text-white`
-                          : "border-transparent text-slate-300 hover:bg-white/6 hover:text-white"
-                      }`}
-                    >
-                      <Icons8Icon name={meta.icon} className={`w-3.5 h-3.5 ${meta.accentText}`} />
-                      <span>{SHORT_LABELS[prof.name]}</span>
-                      {activeJob ? (
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                      ) : readyCount > 0 ? (
-                        <span className="min-w-[16px] h-4 px-1 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-mono font-bold flex items-center justify-center">
-                          {readyCount}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
+            <div className="absolute bottom-[calc(0.875rem+env(safe-area-inset-bottom,0px))] inset-x-3 sm:inset-x-4 z-20 flex justify-center pointer-events-none">
+              <div className="inline-flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#050b18]/88 border border-white/12 backdrop-blur-2xl pointer-events-auto max-w-full overflow-x-auto">
+                {renderAgentSelectorButtons()}
               </div>
             </div>
           </div>
 
-          {/* Painel Lateral Enxuto */}
+          {/* Painel Lateral Enxuto (Overlay fullscreen em < sm; Split-pane em >= sm) */}
           {officeSidebarOpen && (
-            <aside className="w-full sm:w-[360px] shrink-0 h-full border-l border-white/10 bg-[#050b18]/96 backdrop-blur-3xl flex flex-col z-20">
-              <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/8 bg-[#061022]">
-                <div className="flex items-center gap-2">
+            <aside className="fixed inset-0 sm:static sm:w-[360px] shrink-0 h-full min-h-0 border-l border-white/10 bg-[#050b18]/98 backdrop-blur-3xl flex flex-col z-40 sm:z-20">
+              <div className="shrink-0 flex items-center justify-between px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] sm:pt-2.5 pb-2.5 border-b border-white/8 bg-[#061022]">
+                <div className="flex items-center gap-2 min-w-0">
                   <Icons8Icon
                     name={selectedIconName}
-                    className={`w-4 h-4 ${getProfileMeta(selectedProfile).accentText}`}
+                    className={`w-4 h-4 shrink-0 ${getProfileMeta(selectedProfile).accentText}`}
                   />
-                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider truncate">
                     {SHORT_LABELS[selectedProfile]}
                   </h3>
                 </div>
@@ -795,95 +885,20 @@ export const AgentsControlPanel: FC<AgentsControlPanelProps> = ({
                   type="button"
                   onClick={() => setOfficeSidebarOpen(false)}
                   title="Ocultar painel"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/8 cursor-pointer"
+                  aria-label="Ocultar painel lateral de missões"
+                  className="w-9 h-9 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-xl sm:rounded-lg text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/10 cursor-pointer"
                 >
-                  <Icons8Icon name="chevron-right" className="w-4 h-4" />
+                  <Icons8Icon name="close" className="w-4 h-4 sm:hidden" />
+                  <Icons8Icon name="chevron-right" className="w-4 h-4 hidden sm:block" />
                 </button>
               </div>
 
-              <div className="p-3 border-b border-white/8">
-                <form onSubmit={handleDelegate} className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={taskInput}
-                    onChange={(e) => setTaskInput(e.target.value)}
-                    placeholder={`Missão para ${SHORT_LABELS[selectedProfile]}...`}
-                    disabled={submitting}
-                    className="flex-1 rounded-xl bg-black/65 border border-white/12 focus:border-cyan-400/60 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setContextTainted((v) => !v)}
-                    title={
-                      contextTainted
-                        ? "Contexto externo ativo (exigirá aprovação Tier 3)"
-                        : "Marcar contexto externo"
-                    }
-                    className={`p-2 rounded-xl border transition-colors cursor-pointer ${
-                      contextTainted
-                        ? "bg-amber-500/22 border-amber-400/50 text-amber-200"
-                        : "bg-white/[0.03] border-white/10 text-slate-500 hover:text-slate-300"
-                    }`}
-                  >
-                    <Icons8Icon name="alert-triangle" className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!taskInput.trim() || submitting}
-                    className="p-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold transition-all cursor-pointer disabled:opacity-40"
-                    title="Enviar missão"
-                  >
-                    {submitting ? (
-                      <Icons8Icon name="loader" className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Icons8Icon name="send" className="w-4 h-4" />
-                    )}
-                  </button>
-                </form>
+              <div className="shrink-0 p-3 border-b border-white/8">
+                {renderMissionForm()}
               </div>
 
-              <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-                {error && (
-                  <div className="rounded-lg bg-red-500/12 border border-red-400/35 px-3 py-2 text-xs text-red-200 flex items-center gap-2">
-                    <Icons8Icon name="shield-alert" className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
-                {pendingApprovals.map((item) => {
-                  const busy = Boolean(busyApprovalIds[item.approval_id]);
-                  return (
-                    <div
-                      key={item.approval_id}
-                      className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 space-y-2"
-                    >
-                      <p className="text-xs font-semibold text-amber-100">Tier 3 · {item.tool}</p>
-                      <div className="flex justify-end gap-1.5">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleApprovalDecision(item.approval_id, false)}
-                          className="px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-400/40 text-red-200 text-[11px] cursor-pointer"
-                        >
-                          Negar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleApprovalDecision(item.approval_id, true)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/25 border border-emerald-400/45 text-emerald-100 text-[11px] font-semibold cursor-pointer"
-                        >
-                          {busy ? (
-                            <Icons8Icon name="loader" className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Icons8Icon name="check" className="w-3 h-3" />
-                          )}
-                          Aprovar
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-3 space-y-2.5">
+                {renderAlertsAndApprovals()}
 
                 {jobs.length === 0 ? (
                   <p className="py-10 text-center text-xs text-slate-500 font-mono">Sem missões.</p>
@@ -895,20 +910,36 @@ export const AgentsControlPanel: FC<AgentsControlPanelProps> = ({
           )}
         </div>
       ) : (
-        /* MODO LISTA MINIMALISTA */
-        <div className="flex-1 overflow-y-auto px-5 py-5">
-          <div className="max-w-3xl mx-auto space-y-3">
-            <div className="flex items-center justify-between text-xs font-mono text-slate-400 px-1">
-              <span>Missões ({jobs.length})</span>
-              <span>
-                US$ {budget.daily_usd_used.toFixed(4)} / {budget.max_usd_per_day.toFixed(2)}
-              </span>
+        /* MODO LISTA COMPLETO (Padrão Mobile e Alternativa Desktop) */
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="shrink-0 px-4 sm:px-5 py-3 border-b border-white/8 bg-[#050c1a]/92">
+            <div className="max-w-4xl mx-auto space-y-2.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {renderAgentSelectorButtons()}
+              </div>
+              {renderMissionForm()}
+              {renderAlertsAndApprovals()}
             </div>
-            {jobs.length === 0 ? (
-              <p className="py-12 text-center text-xs text-slate-500 font-mono">Sem missões.</p>
-            ) : (
-              jobs.map(renderJobCard)
-            )}
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
+            <div className="max-w-4xl mx-auto space-y-3">
+              <div className="flex items-center justify-between text-xs font-mono text-slate-400 px-1">
+                <span>Missões ({jobs.length})</span>
+                <span className="tabular-nums">
+                  US$ {budget.daily_usd_used.toFixed(4)} / {budget.max_usd_per_day.toFixed(2)}
+                </span>
+              </div>
+              {jobs.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/10 py-10 px-4 text-center text-xs text-slate-500 font-mono">
+                  Nenhuma missão delegada ainda. Selecione um agente e envie uma tarefa acima.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {jobs.map(renderJobCard)}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

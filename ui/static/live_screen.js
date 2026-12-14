@@ -9,7 +9,8 @@
   #fry-live {
     position: fixed;
     z-index: 9000;
-    width: 440px;
+    width: min(440px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
     background: rgba(6,10,22,.92);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
@@ -21,15 +22,19 @@
     color: #cfe3ff;
     transition: opacity .25s ease, transform .25s ease;
     /* Posição padrão: canto inferior esquerdo (não obstrui a orbe central) */
-    bottom: 24px;
-    left: 24px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    left: 12px;
   }
   #fry-live.fry-hidden {
     opacity: 0;
     transform: translateY(10px);
     pointer-events: none;
   }
-  #fry-live.fry-big { width: min(72vw, 960px); }
+  #fry-live.fry-big { width: min(calc(100vw - 24px), 960px); }
+  @media (min-width: 640px) {
+    #fry-live { bottom: 24px; left: 24px; }
+    #fry-live.fry-big { width: min(72vw, 960px); }
+  }
 
   /* ── Header da janela ── */
   #fry-live header {
@@ -129,7 +134,8 @@
   /* ── Pílula flutuante (minimizado) ── */
   #fry-mini-pill {
     position: fixed;
-    bottom: 24px; left: 24px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    left: 12px;
     z-index: 9000;
     display: none;
     align-items: center;
@@ -158,7 +164,8 @@
   /* ── Toggle de abertura inicial ── */
   #fry-live-toggle {
     position: fixed;
-    bottom: 24px; left: 24px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    left: 12px;
     z-index: 9000;
     background: rgba(6,12,28,.78);
     border: 1px solid rgba(80,160,255,.28);
@@ -173,6 +180,9 @@
     -webkit-backdrop-filter: blur(12px);
     transition: all .2s ease;
     display: flex; align-items: center; gap: 6px;
+  }
+  @media (min-width: 640px) {
+    #fry-mini-pill, #fry-live-toggle { bottom: 24px; left: 24px; }
   }
   #fry-live-toggle:hover {
     background: rgba(20,40,80,.90);
